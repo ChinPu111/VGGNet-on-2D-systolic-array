@@ -11,86 +11,59 @@
         - sram_act.v
 
 
-Conv - Dequant - BN - ReLU - Quant
+
+## Conv - Dequant - BN - ReLU - Quant
+
 Want to compute:
 
-$$ x_{\mathrm{int}}'
-\mathrm{clip}{[0,15]} \left( \mathrm{round} \left( \frac{ \mathrm{ReLU}\left(a(P{\mathrm{int}}\Delta_x\Delta_w+b)+d\right) }{ \Delta_{x'} } \right) \right) $$
+```math
+x_{\mathrm{int}}' =
+\mathrm{clip}_{[0,15]}
+\left(
+\mathrm{round}
+\left(
+\frac{
+\mathrm{ReLU}\left(a(P_{\mathrm{int}}\Delta_x\Delta_w+b)+d\right)
+}{
+\Delta_{x'}
+}
+\right)
+\right)
+```
 
 On hardware, we do:
 
-$$ \boxed{ x_{\mathrm{int,HW}}'
-\mathrm{clip}{[0,15]} \left( \mathrm{round} \left( \frac{MP{\mathrm{int}}+N}{2^F} \right) \right) } $$
+```math
+\boxed{
+x_{\mathrm{int,HW}}' =
+\mathrm{clip}_{[0,15]}
+\left(
+\mathrm{round}
+\left(
+\frac{MP_{\mathrm{int}}+N}{2^F}
+\right)
+\right)
+}
+```
 
 where
 
-a
-=
-γ
-σ
-run
-2
-+
-ϵ
-,
-d
-=
-β
-−
-a
-μ
-run
-,
-b
-=
-bias
+```math
+a=\frac{\gamma}{\sqrt{\sigma_{\mathrm{run}}^2+\epsilon}},
+\qquad
+d=\beta-a\mu_{\mathrm{run}},
+\qquad
+b=\mathrm{bias}
+```
 
-M
-=
-round
-(
-2
-F
-a
-Δ
-x
-Δ
-w
-Δ
-x
-′
-)
-,
-N
-=
-round
-(
-2
-F
-a
-b
-+
-d
-Δ
-x
-′
-)
+```math
+M=\mathrm{round}\left(2^F\frac{a\Delta_x\Delta_w}{\Delta_{x'}}\right),
+\qquad
+N=\mathrm{round}\left(2^F\frac{ab+d}{\Delta_{x'}}\right)
+```
 
-Precompute and record 
-M
- and 
-N
- in Python.
-F
-=
-24
-: Fixed-point fractional precision. This affects the required bit widths of the multiplier and adder for 
-M
-P
-int
-+
-N
-.
+- Precompute and record `M` and `N` in Python.
+- `F = 24`: Fixed-point fractional precision. This affects the required bit widths of the multiplier and adder for `MP_int + N`.
 
 
 ## MaxPool
