@@ -16,12 +16,12 @@ Want to compute
 $$
 x_{\mathrm{int}}'
 =
-\operatorname{clip}_{[0,15]}
+{clip}_{[0,15]}
 \left(
-\operatorname{round}
+{round}
 \left(
 \frac{
-\operatorname{ReLU}\left(a(P_{\mathrm{int}}\Delta_x\Delta_w+b)+d\right)
+{ReLU}\left(a(P_{\mathrm{int}}\Delta_x\Delta_w+b)+d\right)
 }{
 \Delta_{x'}
 }
@@ -35,9 +35,9 @@ $$
 \boxed{
 x_{\mathrm{int,HW}}'
 =
-\operatorname{clip}_{[0,15]}
+{clip}_{[0,15]}
 \left(
-\operatorname{round}
+{round}
 \left(
 \frac{MP_{\mathrm{int}}+N}{2^F}
 \right)
