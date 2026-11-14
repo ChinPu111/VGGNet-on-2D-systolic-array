@@ -10,7 +10,12 @@
         - sram_psum_b.v
         - sram_act.v
 
-
+## Bit width
+| Variable | Bit Width | Note |
+| --- | --- | --- |
+| `PE.psum` | 19 |
+| `sram.psum` | 32 | at most 29 bits, but use 32 bits for SRAM alignment | |
+| `(MP_int + N).adder` | 29 + M_bw | |
 
 ## Conv - Dequant - BN - ReLU - Quant
 
