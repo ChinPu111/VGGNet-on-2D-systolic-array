@@ -76,6 +76,14 @@ For a 2*2 maxpool kernel, to find $max(x_{00},x_{01},x_{10},x_{11})$
 1. Find $m_1=max(x_{00},x_{01})$ in the first row, store $m_1$ to the output matrix
 2. Find $m_2=max(x_{10},x_{11},m_1)$ in the second row, store $m_2$ to the output matrix
 
+## Testbench
+1. Load weight and activation into SRAM
+2. Read result from SRAM and compare with golden
+3. (Optional) Run an inference flow: 
+  - read in an image and convert to activation
+  - read result from the last convolution layer
+  - implement fully-connected layer in tb and print the classification result
+
 ## VGG16
 ```
 VGG(
