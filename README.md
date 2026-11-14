@@ -12,6 +12,9 @@
         - sram_psum_b.v
         - sram_act.v
 
+## Port 
+- asynchronous, active-low reset
+
 ## Bit width
 | Variable | Bit Width | Note |
 | --- | --- | --- |
@@ -19,7 +22,20 @@
 | `sram.psum` | 32 | at most 29 bits, but use 32 bits for SRAM alignment | |
 | `(MP_int + N).adder` | 29 + M_bw | since P_int(sram.psum) is at most 29 bits |
 
-## Conv - Dequant - BN - ReLU - Quant - Conv
+## Conv
+```
+// single layer
+for tile_o
+      for tile_c
+            for u, v
+                  o = tile_o * col +: col
+                  c = tile_c * row +: row
+                  load_weight(W[o, c, i, j])
+                  psum_c = sum_c(X[c, i+u-p, j+v-p]W[o,c,i,j])
+                  psum[o, i, j] += psum_c
+SFU()
+```
+## SFU : Dequant - BN - ReLU - Quant
 
 Want to compute:
 
@@ -89,7 +105,6 @@ For a 2*2 maxpool kernel, to find $max(x_{00},x_{01},x_{10},x_{11})$
 
 ## VGG16
 ### On Hardware
-- SFU: Dequant - BN - ReLU - Quant
 ```
 (0): Conv2d(3, 64, kernel_size=(3, 3), stride=(1, 1), padding=(1, 1), bias=False)
      SFU
