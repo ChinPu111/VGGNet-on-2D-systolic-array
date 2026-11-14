@@ -3,7 +3,7 @@
     - core_let.v : control multilayer, tile, and submodules
         - IFIFO.v
         - OFIFO.v
-        - sys_arr.v
+        - mac_array.v
         - sram_ctrl.v
         - param.vh : define ALL your parameters here
     - mem
@@ -27,7 +27,8 @@
 | psum_a, psum_b | $32*8=256$ | $\frac{o}{8}\cdot i\cdot j$ |
 | act | $4*8=32$ | |
 | w | $4*8=32$ | |
-| MN_ROM | $14+18=32$ | 16 |
+| MN_ROM | $14+18=32$ | $16$ |
+
 <img src="doc/mem.png" alt="Memory Floor Plan" width="100%">
 - record starting address of each conv.weight in python
 ## Bit width
@@ -40,9 +41,9 @@
 ## Conv
 ```
 // single layer
-for tile_o
-      for tile_c
-            for u, v
+for u, v
+      for tile_o
+            for tile_c
                   o = tile_o * col +: col
                   c = tile_c * row +: row
                   load_weight(W[o, c, i, j])
@@ -101,7 +102,7 @@ N=\mathrm{round}\left(2^F\frac{ab+d}{\Delta_{x'}}\right)
 ```
 
 - Precompute and record `M` and `N` in Python.
-- `F = 24`: Fixed-point fractional precision. This affects the required bit widths of the multiplier and adder for `MP_int + N`.
+- `F`: Fixed-point fractional precision. This affects the required bit widths of the multiplier and adder for `MP_int + N`.
 
 
 ## MaxPool

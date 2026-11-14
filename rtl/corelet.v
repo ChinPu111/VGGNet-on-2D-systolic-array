@@ -24,7 +24,7 @@ module corelet(
 
     output [psum_bw*col-1 : 0] psum;
 );
-
+    // submodules
     sram_ctrl sram_ctrl_inst(
         .clk(clk),
         .rst_n(rst_n),
@@ -41,7 +41,9 @@ module corelet(
 
     OFIFO ofifo_inst();
 
-    sys_arr sys_arr_inst();
+    mac_array mac_array_inst();
+
+    // tile control
 
     always @(*)begin
 
