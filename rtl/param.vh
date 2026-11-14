@@ -6,7 +6,7 @@ localparam bw = 4;
 
 // psum_mem
 localparam psum_line_bw = psum_bw*col
-localparam psum_max_num = 
+localparam psum_num = // max psum num
 localparam psum_addr_bw = $clog2(psum_num);
 
 //weight_mem
@@ -16,8 +16,8 @@ localparam w_addr_bw = $clog2(w_num);
 
 // act_mem
 localparam act_line_bw = bw*row;
-localparam act_max_num = psum_max_num;
-localparam act_addr_bw = $clog2(act_max_num);
+localparam act_num = psum_num;
+localparam act_addr_bw = $clog2(act_num);
 
 // SFU
 `define M_bw = 14;

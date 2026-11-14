@@ -14,6 +14,10 @@ module sram_ctrl(
 
     output [psum_bw*col-1 : 0] psum;
 );
+    // record which mem psum is in
+    localparam mem_a = 0;
+    localparam mem_b = 1;
+    reg target_mem;
 
     always @(*)begin
 
@@ -21,7 +25,7 @@ module sram_ctrl(
 
     always @(posedge clk or negedge rst_n)begin
         if (!rst_n)begin
-
+            target_mem = 0;
         end else begin
 
         end

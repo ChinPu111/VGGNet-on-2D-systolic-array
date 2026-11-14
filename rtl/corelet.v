@@ -7,8 +7,9 @@
 module corelet(
     input clk;
     input rst_n;
+
     input start;
-    input i_L0;
+    input i_FIFO;
     
     // sram_control
     input [psum_bw*col-1 : 0] psum_a;
