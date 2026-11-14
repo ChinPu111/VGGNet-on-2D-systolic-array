@@ -1,18 +1,48 @@
+## Architecture
+- core.v
+    - core_let.v
+        - L0.v
+        - OFIFO.v
+        - systolic_array.v
+        - sram_control.v
+    - mem
+        - sram_psum_a.v
+        - sram_psum_b.v
+        - sram_act.v
+
 ## Conv - Dequant - BN - ReLU - Quant
 Want to compute 
+
 $$
 x_{\mathrm{int}}'
-={clip}_{[0,15]}\left(
-{round}\left(
-\frac{{ReLU}\left(a(P{\mathrm{int}}\Delta_x\Delta_w+b)+d\right)}{\Delta_{x'}}
-\right)\right)
+=
+\operatorname{clip}_{[0,15]}
+\left(
+\operatorname{round}
+\left(
+\frac{
+\operatorname{ReLU}\left(a(P_{\mathrm{int}}\Delta_x\Delta_w+b)+d\right)
+}{
+\Delta_{x'}
+}
+\right)
+\right)
 $$
 
-On hardware, we do 
+On hardware, we do:
+
 $$
-\boxed{x_{\mathrm{int,HW}}'
-={clip}_{[0,15]}\left(
-{round}\left(\frac{MP_{\mathrm{int}}+N}{2^F}\right)\right)}
+\boxed{
+x_{\mathrm{int,HW}}'
+=
+\operatorname{clip}_{[0,15]}
+\left(
+\operatorname{round}
+\left(
+\frac{MP_{\mathrm{int}}+N}{2^F}
+\right)
+\right)
+}
 $$
 
 where
@@ -36,9 +66,6 @@ $$
 For a 2*2 maxpool kernel, to find $max(x_{00},x_{01},x_{10},x_{11})$
 1. Find $m_1=max(x_{00},x_{01})$ in the first row, store $m_1$ to the output matrix
 2. Find $m_2=max(x_{10},x_{11},m_2)$ in the second row, store $m_2$ to the output matrix
-## Architecture
-- core.v
-    - core_let.v
 
 ## VGG16
 ```
@@ -94,16 +121,5 @@ VGG(
 )
 ```
 ## TO BE DISCUSSED
-### Memory
-- 2 psum memory
-    - Double buffering
-    - size
-- 1 weight memory
-    - size
-
-### FIFO
-- Single IFIFO for both kernel loading and activation
-    - Need rearrange weight loading schedule
-
 ### PE
 - Multiple Register w/ internal acc
