@@ -1,3 +1,98 @@
+## Conv - Dequant - BN - ReLU - Quant
+Want to compute 
+$$
+x_{\mathrm{int}}'
+=\operatorname{clip}_{[0,15]}\left(
+\operatorname{round}\left(
+\frac{\operatorname{ReLU}\left(a(P{\mathrm{int}}\Delta_x\Delta_w+b)+d\right)}{\Delta_{x'}}
+\right)\right)
+$$
+
+On hardware, we do 
+$$
+\boxed{x_{\mathrm{int,HW}}'
+=\operatorname{clip}_{[0,15]}\left(
+\operatorname{round}\left(\frac{MP_{\mathrm{int}}+N}{2^F}\right)\right)}
+$$
+
+where
+
+$$
+a=\frac{\gamma}{\sqrt{\sigma_{\mathrm{run}}^2+\epsilon}},
+\qquad d=\beta-a\mu_{\mathrm{run}}
+$$
+
+
+$$
+M=\operatorname{round}\left(2^F\frac{a\Delta_x\Delta_w}{\Delta_{x'}}\right),
+\qquad
+N=\operatorname{round}\left(2^F\frac{ab+d}{\Delta_{x'}}\right)
+$$
+
+- Precompute and record $M$ and $N$ in python
+- $F = 24$: fixed point precision, this affect the bit width of adder and multiplier for $MP_{int}+N$
+
+## MaxPool
+For a 2*2 maxpool kernel, to find $max(x_{00},x_{01},x_{10},x_{11})$
+1. Find $m_1=max(x_{00},x_{01})$ in the first row, store $m_1$ to the output matrix
+2. Find $m_2=max(x_{10},x_{11},m_2)$ in the second row, store $m_2$ to the output matrix
+## Architecture
+- core.v
+    - core_let.v
+
+## VGG16
+```
+VGG(
+  (features): Sequential(
+    (0): Conv2d(3, 64, kernel_size=(3, 3), stride=(1, 1), padding=(1, 1), bias=False)
+    (1): BatchNorm2d(64, eps=1e-05, momentum=0.1, affine=True, track_running_stats=True)
+    (2): ReLU(inplace=True)
+    (3): Conv2d(64, 64, kernel_size=(3, 3), stride=(1, 1), padding=(1, 1), bias=False)
+    (4): BatchNorm2d(64, eps=1e-05, momentum=0.1, affine=True, track_running_stats=True)
+    (5): ReLU(inplace=True)
+    (6): MaxPool2d(kernel_size=2, stride=2, padding=0, dilation=1, ceil_mode=False)
+    (7): Conv2d(64, 128, kernel_size=(3, 3), stride=(1, 1), padding=(1, 1), bias=False)
+    (8): BatchNorm2d(128, eps=1e-05, momentum=0.1, affine=True, track_running_stats=True)
+    (9): ReLU(inplace=True)
+    (10): Conv2d(128, 128, kernel_size=(3, 3), stride=(1, 1), padding=(1, 1), bias=False)
+    (11): BatchNorm2d(128, eps=1e-05, momentum=0.1, affine=True, track_running_stats=True)
+    (12): ReLU(inplace=True)
+    (13): MaxPool2d(kernel_size=2, stride=2, padding=0, dilation=1, ceil_mode=False)
+    (14): Conv2d(128, 256, kernel_size=(3, 3), stride=(1, 1), padding=(1, 1), bias=False)
+    (15): BatchNorm2d(256, eps=1e-05, momentum=0.1, affine=True, track_running_stats=True)
+    (16): ReLU(inplace=True)
+    (17): Conv2d(256, 256, kernel_size=(3, 3), stride=(1, 1), padding=(1, 1), bias=False)
+    (18): BatchNorm2d(256, eps=1e-05, momentum=0.1, affine=True, track_running_stats=True)
+    (19): ReLU(inplace=True)
+    (20): Conv2d(256, 256, kernel_size=(3, 3), stride=(1, 1), padding=(1, 1), bias=False)
+    (21): BatchNorm2d(256, eps=1e-05, momentum=0.1, affine=True, track_running_stats=True)
+    (22): ReLU(inplace=True)
+    (23): MaxPool2d(kernel_size=2, stride=2, padding=0, dilation=1, ceil_mode=False)
+    (24): Conv2d(256, 512, kernel_size=(3, 3), stride=(1, 1), padding=(1, 1), bias=False)
+    (25): BatchNorm2d(512, eps=1e-05, momentum=0.1, affine=True, track_running_stats=True)
+    (26): ReLU(inplace=True)
+    (27): Conv2d(512, 512, kernel_size=(3, 3), stride=(1, 1), padding=(1, 1), bias=False)
+    (28): BatchNorm2d(512, eps=1e-05, momentum=0.1, affine=True, track_running_stats=True)
+    (29): ReLU(inplace=True)
+    (30): Conv2d(512, 512, kernel_size=(3, 3), stride=(1, 1), padding=(1, 1), bias=False)
+    (31): BatchNorm2d(512, eps=1e-05, momentum=0.1, affine=True, track_running_stats=True)
+    (32): ReLU(inplace=True)
+    (33): MaxPool2d(kernel_size=2, stride=2, padding=0, dilation=1, ceil_mode=False)
+    (34): Conv2d(512, 512, kernel_size=(3, 3), stride=(1, 1), padding=(1, 1), bias=False)
+    (35): BatchNorm2d(512, eps=1e-05, momentum=0.1, affine=True, track_running_stats=True)
+    (36): ReLU(inplace=True)
+    (37): Conv2d(512, 512, kernel_size=(3, 3), stride=(1, 1), padding=(1, 1), bias=False)
+    (38): BatchNorm2d(512, eps=1e-05, momentum=0.1, affine=True, track_running_stats=True)
+    (39): ReLU(inplace=True)
+    (40): Conv2d(512, 512, kernel_size=(3, 3), stride=(1, 1), padding=(1, 1), bias=False)
+    (41): BatchNorm2d(512, eps=1e-05, momentum=0.1, affine=True, track_running_stats=True)
+    (42): ReLU(inplace=True)
+    (43): MaxPool2d(kernel_size=2, stride=2, padding=0, dilation=1, ceil_mode=False)
+    (44): AvgPool2d(kernel_size=1, stride=1, padding=0)
+  )
+  (classifier): Linear(in_features=512, out_features=10, bias=True)
+)
+```
 ## TO BE DISCUSSED
 ### Memory
 - 2 psum memory
