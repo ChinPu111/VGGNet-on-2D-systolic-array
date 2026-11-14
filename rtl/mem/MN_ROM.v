@@ -1,4 +1,4 @@
-module MN_param(
+module MN_ROM(
     input [3:0] addr // 13 entries
     output [31:0] MN // {M, N}
 );

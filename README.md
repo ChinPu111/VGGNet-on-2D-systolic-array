@@ -1,121 +1,182 @@
-# Project: VGGNet on 2D Systolic Array and Mapping on Cyclone IV GX
+## Architecture
+- core.v
+    - core_let.v : control multilayer, tile, and submodules
+        - L0.v
+        - OFIFO.v
+        - systolic_array.v
+        - sram_control.v
+        - param.vh : define ALL your parameters here
+    - mem
+        - MN_ROM.v
+        - sram_psum_a.v
+        - sram_psum_b.v
+        - sram_act.v
 
----
+## Bit width
+| Variable | Bit Width | Note |
+| --- | --- | --- |
+| `PE.psum` | 19 |
+| `sram.psum` | 32 | at most 29 bits, but use 32 bits for SRAM alignment | |
+| `(MP_int + N).adder` | 29 + M_bw | since P_int(sram.psum) is at most 29 bits |
 
-## Part 1. Train VGG16 with Quantization-Aware Training
+## Conv - Dequant - BN - ReLU - Quant - Conv
 
-- Train for 4-bit input activation and 4-bit weight to achieve >90% accuracy.
-- But, this time, squeeze (reduce) a certain convolution layer to be narrow such as input channel number: 8 and output channel number: 8.
-- Also, remove the batch normalization layer after the squeezed convolution.
-  - *e.g.*, replace `conv -> relu -> batchnorm` with `conv -> relu`
-- This layer will be mapped on your 8x8 2D systolic array. Thus, reducing to 8 channels helps your layer's mapping in an array nicely without tiling.
-- This time, compute your `psum_recovered` such as HW4_prob2 including ReLU and compare with your prehooked input for the next layer (instead of your computed `psum_ref`).
-- Unlike the HW4_prob2, your `psum_recovered` should be identical (the error is < 10^(-5)) to the next layer's prehooked input as the prehooked data includes the quantization error for both input and weight (whereas your `computed_ref` in HW4_prob2 included only weight quantization error as you computed by `un-quantized input * quantized weight` at that time).
+Want to compute:
 
-> [!TIP]
-> **Hint:** I recommend not placing the squeezed Conv layer at too early layer position because the early layer's feature map size (`nij`) is large incurring long verification cycles.  
-> *(recommended location: around 27-th layer, e.g., `features[27]`)*
+```math
+x_{\mathrm{int}}' =
+\mathrm{clip}_{[0,15]}
+\left(
+\mathrm{round}
+\left(
+\frac{
+\mathrm{ReLU}\left(a(P_{\mathrm{int}}\Delta_x\Delta_w+b)+d\right)
+}{
+\Delta_{x'}
+}
+\right)
+\right)
+```
 
-> **Measure of success:**  
-> Accuracy >90% with 8 input/output channels for one layer at least + error < 10^-3 for `psum_recovered`.
+On hardware, we do:
 
----
+```math
+\boxed{
+x_{\mathrm{int,HW}}' =
+\mathrm{clip}_{[0,15]}
+\left(
+\mathrm{round}
+\left(
+\frac{MP_{\mathrm{int}}+N}{2^F}
+\right)
+\right)
+}
+```
 
-## Part 2. Complete RTL Core Design
+where
 
-Complete RTL core design connecting following blocks:
+```math
+a=\frac{\gamma}{\sqrt{\sigma_{\mathrm{run}}^2+\epsilon}},
+\qquad
+d=\beta-a\mu_{\mathrm{run}},
+\qquad
+b=\mathrm{bias}
+```
 
-- 2D array with MAC units
-- Scratchpad memories for:
-  1. Activation & weight SRAM
-  2. `psum` SRAM (for `psum` you might need multiple banks)
-- L0 and output FIFO (Note: you do not use IFIFO in this project because the weight will be given from west to east via L0)
-- Special function processor (for accumulation and ReLU)
+```math
+M=\mathrm{round}\left(2^F\frac{a\Delta_x\Delta_w}{\Delta_{x'}}\right),
+\qquad
+N=\mathrm{round}\left(2^F\frac{ab+d}{\Delta_{x'}}\right)
+```
 
-> [!TIP]
-> **Hint:** Make a `core.v`, which includes `corelet.v` and SRAM memories (use your SRAM behavioral `.v` file from HW7).  
-> On the other hand, a `corelet.v` includes all the other blocks other than SRAMs. As only `corelet.v` will be applied on the FPGA board, the above hierarchy helps Part 5.
+- Precompute and record `M` and `N` in Python.
+- `F = 24`: Fixed-point fractional precision. This affects the required bit widths of the multiplier and adder for `MP_int + N`.
 
-> **Measure of success:**  
-> Completion of your entire core design, and no compilation error after all the connection.
 
----
+## MaxPool
+For a 2*2 maxpool kernel, to find $max(x_{00},x_{01},x_{10},x_{11})$
+1. Find $m_1=max(x_{00},x_{01})$ in the first row, store $m_1$ to the output matrix
+2. Find $m_2=max(x_{10},x_{11},m_1)$ in the second row, store $m_2$ to the output matrix
 
-## Part 3. Test Bench Generation
+## Testbench
+### Per-Layer Verification
+1. Load weight and activation into SRAM, check SRAM correctly loaded
+2. Initiate core computation then read result from SRAM and compare with prefetched golden
+3. (Optional) Run an inference flow: 
+  - read in an image and convert to activation
+  - read result from the last convolution layer
+  - implement fully-connected layer in tb and print the classification result
 
-Test bench generation to run following stages:
-
-- Please use the testbench template (`core_tb.v` in the "project" directory in git)
-- Your testbench has accessibility to the ports of your `core.v` (So, your testbench is a sort of controller)
-- Complete the following stages:
-  1. L1 scratchpad loading for weight and activation (e.g., from DRAM, which is emulated by your testbench)
-  2. Kernel data loading to PE register (via L0)
-  3. L0 data loading
-  4. Execution with PEs
-  5. `psum` movement to L1 scratchpad (via OFIFO)
-  6. Accumulation in SFU and store back to `psum` SRAM
-  7. ReLU in SFU and store back to `psum` SRAM
-
-> **Measure of success:**  
-> Implementation of all above stages without compilation error including your all Verilog + testbench.
-
----
-
-## Part 4. Verification
-
-- Generating text stimulus vector (`input.txt`, `weight.txt`) and expected output (`psum.txt`) text files for the squeezed layer as you did in HW7.
-- Apply the stimulus text file to your testbench (`core_tb.v`) to run all the stages described in Part 3.
-- Verify your results are the same as the expected output text file.
-
-> **Measure of success:**  
-> Generation of your stimulus and expected output files, and zero verification error compared to `psum.txt`.
-
----
-
-## Part 5. Mapping on FPGA (Cyclone IV GX EP4CGX150DF31I7AD)
-
-- Map your `corelet.v` (not `core.v`) on FPGA via Quartus Prime 19.1
-- Complete synthesis and placement/route.
-- Measure your frequency at the slow corner.
-- Measure your power with a 20% input activity factor.
-- Note this is not frequency competition. This is just for students to go through the entire step.
-
-> **Measure of success:**  
-> Reporting the final frequency + power numbers.
-
----
-
-## Part 6. +alpha
-
-Add anything else, for example:
-1. Any techniques that you learn from the course, or
-2. Technique from your own idea, or
-3. Thorough verification, e.g., for multiple layers or tiled layers, or
-4. Mapping other networks, e.g., ResNet / NLP, or
-5. Reconfiguration between weight and output stationary, or
-6. Scalable design, e.g., multi-core for tiled layer processing, or
-7. Others.
-
----
-
-## Part 7. Presentation and Report
-
-- There is no strict format for presentation other than following:
-  - Presentation length: XX min (without interrupt) + YY min Q&A
-  - @ ZZ min, hard stop by the next team. (Stopwatch will be given at the front row of class)
-- Focus on your unique strength (+alpha part)
-- Skip general intro / general motivation, e.g., the importance of low power machine learning implementation, which everyone knows
-- Explain the idea concisely and prove the efficacy
-- Summary table to show:
-  1. Frequency, power, accuracy specs
-  2. Verification result
-  3. Benefit of your idea
-
----
-
-> [!IMPORTANT]
-> **NOTE:** Report needs to be submitted while the presentation is not needed.  
-> - The report needs to be documented with proper explanations for each part of the project. Keep the explanations precise.  
-> - The report should have what is done, what results are observed, and what is your inference for each part of the project.  
-> - There is no minimum limit on the report. But the max limit is 4 pages. So add your inferences, results accordingly.  
-> - If your report is more pictorial and graphical, then you can make up to 5 pages.
+## VGG16
+### On Hardware
+- SFU: Dequant - BN - ReLU - Quant
+```
+(0): Conv2d(3, 64, kernel_size=(3, 3), stride=(1, 1), padding=(1, 1), bias=False)
+     SFU
+(3): Conv2d(3, 64, kernel_size=(3, 3), stride=(1, 1), padding=(1, 1), bias=False)
+     SFU
+(6): MaxPool2d(kernel_size=2, stride=2, padding=0, dilation=1, ceil_mode=False)
+(7): Conv2d(64, 128, kernel_size=(3, 3), stride=(1, 1), padding=(1, 1), bias=False)
+     SFU
+(10): Conv2d(128, 128, kernel_size=(3, 3), stride=(1, 1), padding=(1, 1), bias=False)
+      SFU
+(13): MaxPool2d(kernel_size=2, stride=2, padding=0, dilation=1, ceil_mode=False)
+(14): Conv2d(128, 256, kernel_size=(3, 3), stride=(1, 1), padding=(1, 1), bias=False)
+      SFU
+(17): Conv2d(256, 256, kernel_size=(3, 3), stride=(1, 1), padding=(1, 1), bias=False)
+      SFU
+(20): Conv2d(256, 256, kernel_size=(3, 3), stride=(1, 1), padding=(1, 1), bias=False)
+      SFU
+(23): MaxPool2d(kernel_size=2, stride=2, padding=0, dilation=1, ceil_mode=False)
+(24): Conv2d(256, 512, kernel_size=(3, 3), stride=(1, 1), padding=(1, 1), bias=False)
+      SFU
+(27): Conv2d(512, 512, kernel_size=(3, 3), stride=(1, 1), padding=(1, 1), bias=False)
+      SFU
+(30): Conv2d(512, 512, kernel_size=(3, 3), stride=(1, 1), padding=(1, 1), bias=False)
+      SFU
+(33): MaxPool2d(kernel_size=2, stride=2, padding=0, dilation=1, ceil_mode=False)
+(34): Conv2d(512, 512, kernel_size=(3, 3), stride=(1, 1), padding=(1, 1), bias=False)
+      SFU
+(37): Conv2d(512, 512, kernel_size=(3, 3), stride=(1, 1), padding=(1, 1), bias=False)
+      SFU
+(40): Conv2d(512, 512, kernel_size=(3, 3), stride=(1, 1), padding=(1, 1), bias=False)
+      SFU
+(43): MaxPool2d(kernel_size=2, stride=2, padding=0, dilation=1, ceil_mode=False)
+(44): AvgPool2d(kernel_size=1, stride=1, padding=0)
+```
+### Original
+```
+VGG(
+  (features): Sequential(
+    (0): Conv2d(3, 64, kernel_size=(3, 3), stride=(1, 1), padding=(1, 1), bias=False)
+    (1): BatchNorm2d(64, eps=1e-05, momentum=0.1, affine=True, track_running_stats=True)
+    (2): ReLU(inplace=True)
+    (3): Conv2d(64, 64, kernel_size=(3, 3), stride=(1, 1), padding=(1, 1), bias=False)
+    (4): BatchNorm2d(64, eps=1e-05, momentum=0.1, affine=True, track_running_stats=True)
+    (5): ReLU(inplace=True)
+    (6): MaxPool2d(kernel_size=2, stride=2, padding=0, dilation=1, ceil_mode=False)
+    (7): Conv2d(64, 128, kernel_size=(3, 3), stride=(1, 1), padding=(1, 1), bias=False)
+    (8): BatchNorm2d(128, eps=1e-05, momentum=0.1, affine=True, track_running_stats=True)
+    (9): ReLU(inplace=True)
+    (10): Conv2d(128, 128, kernel_size=(3, 3), stride=(1, 1), padding=(1, 1), bias=False)
+    (11): BatchNorm2d(128, eps=1e-05, momentum=0.1, affine=True, track_running_stats=True)
+    (12): ReLU(inplace=True)
+    (13): MaxPool2d(kernel_size=2, stride=2, padding=0, dilation=1, ceil_mode=False)
+    (14): Conv2d(128, 256, kernel_size=(3, 3), stride=(1, 1), padding=(1, 1), bias=False)
+    (15): BatchNorm2d(256, eps=1e-05, momentum=0.1, affine=True, track_running_stats=True)
+    (16): ReLU(inplace=True)
+    (17): Conv2d(256, 256, kernel_size=(3, 3), stride=(1, 1), padding=(1, 1), bias=False)
+    (18): BatchNorm2d(256, eps=1e-05, momentum=0.1, affine=True, track_running_stats=True)
+    (19): ReLU(inplace=True)
+    (20): Conv2d(256, 256, kernel_size=(3, 3), stride=(1, 1), padding=(1, 1), bias=False)
+    (21): BatchNorm2d(256, eps=1e-05, momentum=0.1, affine=True, track_running_stats=True)
+    (22): ReLU(inplace=True)
+    (23): MaxPool2d(kernel_size=2, stride=2, padding=0, dilation=1, ceil_mode=False)
+    (24): Conv2d(256, 512, kernel_size=(3, 3), stride=(1, 1), padding=(1, 1), bias=False)
+    (25): BatchNorm2d(512, eps=1e-05, momentum=0.1, affine=True, track_running_stats=True)
+    (26): ReLU(inplace=True)
+    (27): Conv2d(512, 512, kernel_size=(3, 3), stride=(1, 1), padding=(1, 1), bias=False)
+    (28): BatchNorm2d(512, eps=1e-05, momentum=0.1, affine=True, track_running_stats=True)
+    (29): ReLU(inplace=True)
+    (30): Conv2d(512, 512, kernel_size=(3, 3), stride=(1, 1), padding=(1, 1), bias=False)
+    (31): BatchNorm2d(512, eps=1e-05, momentum=0.1, affine=True, track_running_stats=True)
+    (32): ReLU(inplace=True)
+    (33): MaxPool2d(kernel_size=2, stride=2, padding=0, dilation=1, ceil_mode=False)
+    (34): Conv2d(512, 512, kernel_size=(3, 3), stride=(1, 1), padding=(1, 1), bias=False)
+    (35): BatchNorm2d(512, eps=1e-05, momentum=0.1, affine=True, track_running_stats=True)
+    (36): ReLU(inplace=True)
+    (37): Conv2d(512, 512, kernel_size=(3, 3), stride=(1, 1), padding=(1, 1), bias=False)
+    (38): BatchNorm2d(512, eps=1e-05, momentum=0.1, affine=True, track_running_stats=True)
+    (39): ReLU(inplace=True)
+    (40): Conv2d(512, 512, kernel_size=(3, 3), stride=(1, 1), padding=(1, 1), bias=False)
+    (41): BatchNorm2d(512, eps=1e-05, momentum=0.1, affine=True, track_running_stats=True)
+    (42): ReLU(inplace=True)
+    (43): MaxPool2d(kernel_size=2, stride=2, padding=0, dilation=1, ceil_mode=False)
+    (44): AvgPool2d(kernel_size=1, stride=1, padding=0)
+  )
+  (classifier): Linear(in_features=512, out_features=10, bias=True)
+)
+```
+## TO BE DISCUSSED
+### PE
+- Multiple Register w/ internal acc
