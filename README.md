@@ -1,16 +1,17 @@
 ## Architecture
 - core.v
     - core_let.v : control multilayer, tile, and submodules
-        - L0.v
+        - IFIFO.v
         - OFIFO.v
-        - systolic_array.v
-        - sram_control.v
+        - sys_arr.v
+        - sram_ctrl.v
         - param.vh : define ALL your parameters here
     - mem
         - MN_ROM.v
         - sram_psum_a.v
         - sram_psum_b.v
         - sram_act.v
+        - sram_w.v
 
 ## Port 
 - asynchronous, active-low reset
