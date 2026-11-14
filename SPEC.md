@@ -10,18 +10,20 @@
         - sram_psum_b.v
         - sram_act.v
 
+
 ## Conv - Dequant - BN - ReLU - Quant
-Want to compute 
+
+Want to compute:
 
 $$
 x_{\mathrm{int}}'
 =
-{clip}_{[0,15]}
+\mathrm{clip}_{[0,15]}
 \left(
-{round}
+\mathrm{round}
 \left(
 \frac{
-{ReLU}\left(a(P_{\mathrm{int}}\Delta_x\Delta_w+b)+d\right)
+\mathrm{ReLU}\left(a(P_{\mathrm{int}}\Delta_x\Delta_w+b)+d\right)
 }{
 \Delta_{x'}
 }
@@ -35,9 +37,9 @@ $$
 \boxed{
 x_{\mathrm{int,HW}}'
 =
-{clip}_{[0,15]}
+\mathrm{clip}_{[0,15]}
 \left(
-{round}
+\mathrm{round}
 \left(
 \frac{MP_{\mathrm{int}}+N}{2^F}
 \right)
@@ -49,18 +51,21 @@ where
 
 $$
 a=\frac{\gamma}{\sqrt{\sigma_{\mathrm{run}}^2+\epsilon}},
-\qquad d=\beta-a\mu_{\mathrm{run}}
-$$
-
-
-$$
-M={round}\left(2^F\frac{a\Delta_x\Delta_w}{\Delta_{x'}}\right),
 \qquad
-N={round}\left(2^F\frac{ab+d}{\Delta_{x'}}\right)
+d=\beta-a\mu_{\mathrm{run}},
+\qquad
+b=\mathrm{bias}
 $$
 
-- Precompute and record $M$ and $N$ in python
-- $F = 24$: fixed point precision, this affect the bit width of adder and multiplier for $MP_{int}+N$
+$$
+M=\mathrm{round}\left(2^F\frac{a\Delta_x\Delta_w}{\Delta_{x'}}\right),
+\qquad
+N=\mathrm{round}\left(2^F\frac{ab+d}{\Delta_{x'}}\right)
+$$
+
+- Precompute and record $M$ and $N$ in Python.
+- $F=24$: Fixed-point fractional precision. This affects the required bit widths of the multiplier and adder for $MP_{\mathrm{int}}+N$.
+
 
 ## MaxPool
 For a 2*2 maxpool kernel, to find $max(x_{00},x_{01},x_{10},x_{11})$
