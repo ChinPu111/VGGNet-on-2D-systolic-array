@@ -29,7 +29,7 @@
 | w | $4*8=32$ | |
 | MN_ROM | $14+18=32$ | 16 |
 <img src="doc/mem.png" alt="Memory Floor Plan" width="100%">
-
+- record starting address of each conv.weight in python
 ## Bit width
 | Variable | Bit Width | Note |
 | --- | --- | --- |
