@@ -21,6 +21,14 @@
 | --- | --- |
 | sram_psum_a &harr; sram_psum_b | sram_psum &rarr; sram_act |
 
+## Memory
+| Mem | width | depth |
+| --- | --- | --- |
+| psum_a, psum_b | $32*8=256$ | $\frac{o}{8}\cdot i\cdot j$ |
+| act | $4*8=32$ | |
+| w | $4*8=32$ | |
+| MN_ROM | $14+18=32$ | 16 |
+
 ## Bit width
 | Variable | Bit Width | Note |
 | --- | --- | --- |
@@ -114,7 +122,7 @@ For a 2*2 maxpool kernel, to find $max(x_{00},x_{01},x_{10},x_{11})$
 ```
 (0): Conv2d(3, 64, kernel_size=(3, 3), stride=(1, 1), padding=(1, 1), bias=False)
      SFU
-(3): Conv2d(3, 64, kernel_size=(3, 3), stride=(1, 1), padding=(1, 1), bias=False)
+(3): Conv2d(64, 64, kernel_size=(3, 3), stride=(1, 1), padding=(1, 1), bias=False)
      SFU
 (6): MaxPool2d(kernel_size=2, stride=2, padding=0, dilation=1, ceil_mode=False)
 (7): Conv2d(64, 128, kernel_size=(3, 3), stride=(1, 1), padding=(1, 1), bias=False)
