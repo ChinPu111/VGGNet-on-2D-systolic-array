@@ -11,6 +11,4 @@ always @(*) begin
         default = 0;
     endcase
 end
-
-
 endmodule
