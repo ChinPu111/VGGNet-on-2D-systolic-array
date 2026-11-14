@@ -2,17 +2,17 @@
 Want to compute 
 $$
 x_{\mathrm{int}}'
-=\operatorname{clip}_{[0,15]}\left(
-\operatorname{round}\left(
-\frac{\operatorname{ReLU}\left(a(P{\mathrm{int}}\Delta_x\Delta_w+b)+d\right)}{\Delta_{x'}}
+={clip}_{[0,15]}\left(
+{round}\left(
+\frac{{ReLU}\left(a(P{\mathrm{int}}\Delta_x\Delta_w+b)+d\right)}{\Delta_{x'}}
 \right)\right)
 $$
 
 On hardware, we do 
 $$
 \boxed{x_{\mathrm{int,HW}}'
-=\operatorname{clip}_{[0,15]}\left(
-\operatorname{round}\left(\frac{MP_{\mathrm{int}}+N}{2^F}\right)\right)}
+={clip}_{[0,15]}\left(
+{round}\left(\frac{MP_{\mathrm{int}}+N}{2^F}\right)\right)}
 $$
 
 where
@@ -24,9 +24,9 @@ $$
 
 
 $$
-M=\operatorname{round}\left(2^F\frac{a\Delta_x\Delta_w}{\Delta_{x'}}\right),
+M={round}\left(2^F\frac{a\Delta_x\Delta_w}{\Delta_{x'}}\right),
 \qquad
-N=\operatorname{round}\left(2^F\frac{ab+d}{\Delta_{x'}}\right)
+N={round}\left(2^F\frac{ab+d}{\Delta_{x'}}\right)
 $$
 
 - Precompute and record $M$ and $N$ in python
