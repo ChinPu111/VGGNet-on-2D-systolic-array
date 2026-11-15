@@ -16,10 +16,17 @@
 ## Port 
 - asynchronous, active-low reset
 
-## Data Flow
-| Conv | SFU |
-| --- | --- |
-| sram_psum_a &harr; sram_psum_b | sram_psum &rarr; sram_act |
+## Flow
+1. TB loads single layer weights and MN to SRAM
+2. TB sends layer configuration
+3. TB initiates layer_start
+
+4. CORE runs Convolution (sram_psum_a &harr; sram_psum_b)
+5. CORE runs SFU, Maxpool (sram_psum &rarr; sram_act)
+6. CORE sends layer_done
+
+7. TB checks sram_act
+8. TB starts the next layer
 
 ## Memory
 | Mem | width | depth |
@@ -143,7 +150,7 @@ For a 2*2 maxpool kernel, to find $max(x_{00},x_{01},x_{10},x_{11})$
 (23): MaxPool2d(kernel_size=2, stride=2, padding=0, dilation=1, ceil_mode=False)
 (24): Conv2d(256, 512, kernel_size=(3, 3), stride=(1, 1), padding=(1, 1), bias=False)
       SFU
-(27): Conv2d(512, 512, kernel_size=(3, 3), stride=(1, 1), padding=(1, 1), bias=False)
+(27): Conv2d(8, 8, kernel_size=(3, 3), stride=(1, 1), padding=(1, 1), bias=False)
       SFU
 (30): Conv2d(512, 512, kernel_size=(3, 3), stride=(1, 1), padding=(1, 1), bias=False)
       SFU

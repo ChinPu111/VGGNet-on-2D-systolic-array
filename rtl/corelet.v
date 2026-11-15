@@ -1,4 +1,4 @@
-// multilayer control + tile control + submodule control
+// tile control + submodule control
 `include "./mem/sram_act.v"
 `include "./mem/sram_psum_a.v"
 `include "./mem/sram_psum_b.v"
