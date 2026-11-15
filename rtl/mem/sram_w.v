@@ -3,9 +3,9 @@ module sram_psum_a (clk, D, Q, CEN, WEN, A);
   input  rst_n;
   input  WEN;
   input  CEN;
-  input  [31:0] D;
-  input  [10:0] A;
-  output [31:0] Q;
+  input  [w_line_bw-1:0] D; // write data
+  input  [w_addr_bw-1:0] A; // address
+  output [w_line_bw-1:0] Q; // output
 
   reg [w_line_bw-1:0] mem [w_num-1:0];
   reg [w_addr_bw-1:0] add_q;

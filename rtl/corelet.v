@@ -9,6 +9,8 @@ module corelet(
     input rst_n;
 
     input start;
+    output done;
+    
     input i_FIFO;
     
     // sram_control

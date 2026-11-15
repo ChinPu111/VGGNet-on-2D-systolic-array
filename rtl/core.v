@@ -1,7 +1,9 @@
 module core (
-    input start;
     input clk;
     input rst_n;
+    
+    input start;
+    output done;
 );
     corelet corelet_inst(
 
