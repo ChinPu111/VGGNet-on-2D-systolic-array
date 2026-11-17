@@ -11,7 +11,7 @@ module corelet(
     input start;
     output done;
     
-    input i_FIFO;
+    input [w_line_bw-1:0] i_FIFO;
     
     // sram_control
     input [psum_bw*col-1 : 0] psum_a;

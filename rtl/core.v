@@ -1,9 +1,16 @@
 module core (
-    input clk;
-    input rst_n;
+    input clk,
+    input rst_n,
     
-    input start;
-    output done;
+    // tb control
+    input start,
+    output done,
+
+    // layer config
+    input [2:0] cfg_in_ch, // 8, 64, 128, 256, 512, 3
+    input [2:0] cfg_on_ch, // 8, 64, 128, 256, 512
+    input [5:0] cfg_width,
+    input cfg_pool_en
 );
     corelet corelet_inst(
 
@@ -19,5 +26,8 @@ module core (
     );
     sram_w sram_w_inst(
         
+    );
+    sram_mn sram_mn_inst(
+
     );
 endmodule
