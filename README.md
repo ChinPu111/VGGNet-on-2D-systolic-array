@@ -7,7 +7,7 @@
         - sram_ctrl.v
         - param.vh : define ALL your parameters here
     - mem
-        - MN_ROM.v
+        - sram_mn.v
         - sram_psum_a.v
         - sram_psum_b.v
         - sram_act.v
@@ -16,25 +16,13 @@
 ## Port 
 - asynchronous, active-low reset
 
-## Flow
-1. TB loads single layer weights and MN to SRAM
-2. TB sends layer configuration
-3. TB initiates layer_start
-
-4. CORE runs Convolution (sram_psum_a &harr; sram_psum_b)
-5. CORE runs SFU, Maxpool (sram_psum &rarr; sram_act)
-6. CORE sends layer_done
-
-7. TB checks sram_act
-8. TB starts the next layer
-
 ## Memory
 | Mem | width | depth |
 | --- | --- | --- |
 | psum_a, psum_b | $32*8=256$ | $\frac{o}{8}\cdot i\cdot j$ |
 | act | $4*8=32$ | |
 | w | $4*8=32$ | |
-| MN_ROM | $14+18=32$ | $16$ |
+| mn | $(14+18)\times 8=256$ | $max(\frac{o}{8})=64$ |
 
 <img src="doc/mem.png" alt="Memory Floor Plan" width="100%">
 
@@ -118,10 +106,12 @@ For a 2*2 maxpool kernel, to find $max(x_{00},x_{01},x_{10},x_{11})$
 2. Find $m_2=max(x_{10},x_{11},m_1)$ in the second row, store $m_2$ to the output matrix
 
 ## Testbench
-### Per-Layer Verification
-1. Load weight and activation into SRAM, check SRAM correctly loaded
-2. Initiate core computation then read result from SRAM and compare with prefetched golden
-3. (Optional) Run an inference flow: 
+1. Load weight and activation(only layer0) into SRAM
+2. Load layer configuration
+3. Initiate core computation and wait for DONE signal
+4. Read result from SRAM, verify with golden
+5. Initiate next layer computation
+6. Run entire inference flow: 
   - read in an image and convert to activation
   - read result from the last convolution layer
   - implement fully-connected layer in tb and print the classification result
@@ -146,11 +136,11 @@ For a 2*2 maxpool kernel, to find $max(x_{00},x_{01},x_{10},x_{11})$
 (20): Conv2d(256, 256, kernel_size=(3, 3), stride=(1, 1), padding=(1, 1), bias=False)
       SFU
 (23): MaxPool2d(kernel_size=2, stride=2, padding=0, dilation=1, ceil_mode=False)
-(24): Conv2d(256, 512, kernel_size=(3, 3), stride=(1, 1), padding=(1, 1), bias=False)
+(24): Conv2d(256, 8, kernel_size=(3, 3), stride=(1, 1), padding=(1, 1), bias=False)
       SFU
 (27): Conv2d(8, 8, kernel_size=(3, 3), stride=(1, 1), padding=(1, 1), bias=False)
       SFU
-(30): Conv2d(512, 512, kernel_size=(3, 3), stride=(1, 1), padding=(1, 1), bias=False)
+(30): Conv2d(8, 512, kernel_size=(3, 3), stride=(1, 1), padding=(1, 1), bias=False)
       SFU
 (33): MaxPool2d(kernel_size=2, stride=2, padding=0, dilation=1, ceil_mode=False)
 (34): Conv2d(512, 512, kernel_size=(3, 3), stride=(1, 1), padding=(1, 1), bias=False)
