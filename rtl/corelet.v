@@ -1,9 +1,4 @@
 // tile control + submodule control
-`include "./mem/sram_act.v"
-`include "./mem/sram_psum_a.v"
-`include "./mem/sram_psum_b.v"
-`include "sram_control.v"
-`include "tile_control.v"
 module corelet(
     input clk;
     input rst_n;
@@ -28,20 +23,11 @@ module corelet(
 );
     // submodules
     sram_ctrl sram_ctrl_inst(
-        .clk(clk),
-        .rst_n(rst_n),
-        .psum_a(psum_a),
-        .psum_b(psum_b),
-        .addr_a(addr_a),
-        .addr_b(addr_b),
-        .addr_w(addr_w),
-        .psum_fifo(psum_fifo),
-        .psum(psum)
     );
 
-    IFIFO ififo_inst();
+    L0 L0_inst();
 
-    OFIFO ofifo_inst();
+    ofifo ofifo_inst();
 
     mac_array mac_array_inst();
 

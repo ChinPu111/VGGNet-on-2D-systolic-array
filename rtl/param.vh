@@ -9,13 +9,13 @@ localparam psum_bw = 32;
 localparam bw = 4;
 
 // psum_mem
-localparam psum_line_bw = psum_bw*col
+localparam psum_line_bw = psum_bw*col;
 localparam psum_depth = 65536/col; // max(nij * o) / col
 localparam psum_addr_bw = $clog2(psum_depth);
 
 //weight_mem
 localparam w_line_bw = bw*row;
-localparam w_depth = 
+localparam w_depth = 3*3*512*512/row; // largest layer, one input tile per word
 localparam w_addr_bw = $clog2(w_depth);
 
 // act_mem

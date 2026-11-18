@@ -1,6 +1,6 @@
 ## Architecture
 - core.v
-    - core_let.v : control multilayer, tile, and submodules
+    - core_let.v : control tile, and submodules, calculate address
         - IFIFO.v
         - OFIFO.v
         - mac_array.v

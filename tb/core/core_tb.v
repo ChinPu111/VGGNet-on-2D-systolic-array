@@ -67,8 +67,7 @@ module core_tb;
         $readmemb(path, dut.sram_act_inst.mem, 0, 8191);
 
         for (layer = 1; layer <= 12; layer = layer + 1) begin
-            // README layer table. Arguments are input channel code, output channel code,
-            // input width in pixels, and whether to apply 2 x 2 max pooling.
+            // (in_ch, out_ch, width, pool_en)
             case (layer)
                 1:      configure(CH64,  CH64,  32, 1);
                 2:      configure(CH64,  CH128, 16, 0);
