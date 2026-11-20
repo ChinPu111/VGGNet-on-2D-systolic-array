@@ -2,6 +2,9 @@
 //  parameters //
 // =========== //
 
+// Include these local parameters inside each module that uses them.
+localparam kij = 9;
+
 // systolic array
 localparam col = 8;
 localparam row = 8;

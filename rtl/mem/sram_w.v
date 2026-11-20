@@ -1,4 +1,5 @@
-module sram_psum_a (clk, D, Q, CEN, WEN, A);
+module sram_w (clk, D, Q, CEN, WEN, A, rst_n);
+  `include "param.vh"
   input  clk;
   input  rst_n;
   input  WEN;
@@ -7,7 +8,7 @@ module sram_psum_a (clk, D, Q, CEN, WEN, A);
   input  [w_addr_bw-1:0] A; // address
   output [w_line_bw-1:0] Q; // output
 
-  reg [w_line_bw-1:0] mem [w_num-1:0];
+  reg [w_line_bw-1:0] mem [w_depth-1:0];
   reg [w_addr_bw-1:0] add_q;
   assign Q = mem[add_q];
 

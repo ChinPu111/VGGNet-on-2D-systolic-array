@@ -1,4 +1,5 @@
-module sram_psum_b (clk, D, Q, CEN, WEN, A);
+module sram_psum_b (clk, D, Q, CEN, WEN, A, rst_n);
+  `include "param.vh"
   input  clk;
   input  rst_n;
   input  WEN;

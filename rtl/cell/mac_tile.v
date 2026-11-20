@@ -1,7 +1,7 @@
 // Created by prof. Mingu Kang @VVIP Lab in UCSD ECE department
 // Please do not spread this code without permission 
 
-module mac_tile (clk, out_s, in_w, out_e, in_n, inst_w, inst_e, reset);
+module mac_tile (clk, out_s, in_w, out_e, in_n, inst_w, inst_e, reset, clear_weight);
 
         parameter bw = 4;
         parameter psum_bw = 16;
@@ -13,7 +13,7 @@ module mac_tile (clk, out_s, in_w, out_e, in_n, inst_w, inst_e, reset);
         output [1:0] inst_e;
         input  [psum_bw-1:0] in_n;
         input  clk;
-        input  reset;
+        input  reset, clear_weight;
 
         reg [bw-1:0] a_q, b_q;
         reg [psum_bw-1:0] c_q;
@@ -42,7 +42,10 @@ module mac_tile (clk, out_s, in_w, out_e, in_n, inst_w, inst_e, reset);
                         load_ready_q <= 1;
                 end else begin
                         if(inst_w[0] | inst_w[1]) a_q <= in_w; 
-                        if(inst_w[0] & load_ready_q) begin
+                        if (clear_weight) begin
+                                b_q <= 0;
+                                load_ready_q <= 1;
+                        end else if(inst_w[0] & load_ready_q) begin
                                 b_q <= in_w;
                                 load_ready_q <= 0;
                         end
