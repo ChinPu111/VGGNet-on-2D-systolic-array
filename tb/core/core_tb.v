@@ -1,8 +1,8 @@
-`timescale 1ns/1ps
+`timescale 1ns/1ns
 
 module core_tb;
     parameter integer START_LAYER = 1;
-    parameter integer END_LAYER = 1;
+    parameter integer END_LAYER = 12;
     parameter TIMEOUT_CYCLES = 10000000;
     localparam CH8=3'd0, CH64=3'd1, CH128=3'd2, CH256=3'd3, CH512=3'd4;
 
