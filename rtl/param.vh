@@ -6,8 +6,8 @@
 localparam kij = 9;
 
 // systolic array
-localparam col = 8;
-localparam row = 8;
+localparam col = 32;
+localparam row = 32;
 localparam psum_bw = 32;
 localparam bw = 4;
 

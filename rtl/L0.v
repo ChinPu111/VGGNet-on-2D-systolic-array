@@ -26,7 +26,7 @@ module l0 (clk, in, out, rd, wr, o_full, rst_n, o_ready, o_valid);
 
   // Each selected row enqueues independently. A read consumes one complete word.
   for (i=0; i<row; i=i+1) begin : row_num
-    fifo_depth8 #(.bw(bw)) fifo_instance (
+    fifo_depth8 #(.lrf_depth(col), .bw(bw)) fifo_instance (
         .rd_clk(clk),
         .wr_clk(clk),
         .rd(rd_en),

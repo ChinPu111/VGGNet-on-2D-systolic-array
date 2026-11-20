@@ -24,7 +24,7 @@ module ofifo (clk, in, out, rd, wr, o_full, rst_n, o_ready, o_valid);
   assign rd_en = rd && o_valid;
 
   for (i=0; i<col ; i=i+1) begin : col_num
-    fifo_depth8 #(.bw(psum_bw)) fifo_instance (
+    fifo_depth8 #(.lrf_depth(col), .bw(psum_bw)) fifo_instance (
         .rd_clk(clk),
         .wr_clk(clk),
         .rd(rd_en),

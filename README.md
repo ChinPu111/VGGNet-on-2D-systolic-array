@@ -17,12 +17,16 @@
 - asynchronous, active-low reset
 
 ## Memory
-| Mem | width | depth |
-| --- | --- | --- |
-| psum_a, psum_b | $32*8=256$ | $\frac{o}{8}\cdot i\cdot j$ |
-| act | $4*8=32$ | |
-| w | $4*8=32$ | |
-| mn | $(14+18)\times 8=256$ | $max(\frac{o}{8})=64$ |
+The array has 32 rows and 32 columns. The input and output FIFOs each have 32 lanes with 32 entries per lane.
+
+| SRAM | Bits per word | Words per bank |
+| --- | ---: | ---: |
+| Partial sums A and B | 1,024 | 2,048 |
+| Activations | 128 | 2,048 |
+| Weights | 128 | 73,728 |
+| MN coefficients | 1,024 | 16 |
+
+The core testbench repacks the existing eight-lane vectors and zero-fills unused lanes for eight-channel layers.
 
 <img src="doc/mem.png" alt="Memory Floor Plan" width="100%">
 

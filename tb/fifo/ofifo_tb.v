@@ -53,16 +53,16 @@ module ofifo_tb;
     rst_n = 1;
 
     // Fill column zero while reads are requested against an incomplete word.
-    for (n = 0; n < 8; n = n + 1) begin
+    for (n = 0; n < col; n = n + 1) begin
       step(1, 1, n);
-      check_head(n == 7, 0, 0);
+      check_head(n == col-1, 0, 0);
     end
     step(1, 0, 99); // Overflow attempt must preserve the oldest entry.
-    for (n = 0; n < 8; n = n + 1) begin
+    for (n = 0; n < col; n = n + 1) begin
       step(ALL ^ 1, 0, n);
       check_head(1, 1, 0);
     end
-    for (n = 0; n < 8; n = n + 1) begin
+    for (n = 0; n < col; n = n + 1) begin
       check_head(n == 0, 1, n);
       step(0, 1, 0);
     end

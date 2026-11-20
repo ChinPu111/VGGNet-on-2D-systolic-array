@@ -45,10 +45,10 @@ module corelet (
         input [2:0] code;
         case (code)
             0: tiles = 1;
-            1: tiles = 8;
-            2: tiles = 16;
-            3: tiles = 32;
-            4: tiles = 64;
+            1: tiles = 2;
+            2: tiles = 4;
+            3: tiles = 8;
+            4: tiles = 16;
             default: tiles = 0;
         endcase
     endfunction
@@ -58,13 +58,13 @@ module corelet (
                              cfg_size == 64 ? 3 : cfg_size == 16 ? 2 : 1;
     wire [5:0] width = 6'd1 << width_shift;
     reg [10:0] issued, received;
-    reg [3:0] weight_count;
+    reg [$clog2(col)-1:0] weight_count;
     reg clear_weights, response_valid, pad_q, sfu_write, burst_gap;
     wire kernel = state == S_KNL;
     wire eval = state == S_EVAL;
     wire read_weight = kernel && !clear_weights && issued < col;
-    // The leading OFIFO column can be seven samples ahead of the last.
-    // Leave one vacancy per eight launches for its depth-eight FIFO.
+    // The leading OFIFO column can be col-1 samples ahead of the last.
+    // Leave one vacancy per col launches for its col-deep FIFO.
     wire read_act = eval && issued < cfg_size && !burst_gap;
     wire [5:0] halo_y = (issued >> width_shift) + tap / 3;
     wire [5:0] halo_x = (issued & (width-1'b1)) + tap % 3;
@@ -171,7 +171,7 @@ module corelet (
             clear_weights <= 0;
             response_valid <= read_weight || read_act;
             pad_q <= read_act && padding;
-            burst_gap <= read_act && issued[2:0] == 7;
+            burst_gap <= read_act && issued % col == col-1;
             if (read_act || read_weight) issued <= issued + 1'b1;
             case (state)
                 S_IDLE: if (start && input_tiles != 0 && output_tiles != 0) begin

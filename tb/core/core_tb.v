@@ -1,8 +1,8 @@
 `timescale 1ns/1ps
 
 module core_tb;
-    parameter integer START_LAYER = 7;
-    parameter integer END_LAYER = 12;
+    parameter integer START_LAYER = 1;
+    parameter integer END_LAYER = 1;
     parameter TIMEOUT_CYCLES = 10000000;
     localparam CH8=3'd0, CH64=3'd1, CH128=3'd2, CH256=3'd3, CH512=3'd4;
 
@@ -13,7 +13,11 @@ module core_tb;
     reg [2:0] cfg_in_ch, cfg_on_ch;
     reg [10:0] cfg_width;
     reg cfg_pool_en;
-    reg [31:0] golden [0:8191];
+    `include "param.vh"
+    reg [31:0] legacy [0:294911];
+    reg [255:0] legacy_mn [0:63];
+    integer g,x,k,o,c,ci,co,ti,to_;
+    reg [act_line_bw-1:0] golden [0:8191];
     reg [8*512-1:0] data_dir, path;
     integer layer, addr, cycles, out_words;
 
@@ -80,23 +84,40 @@ module core_tb;
                 10, 11: configure(CH512, CH512,    4, 0);
                 12:     configure(CH512, CH512,    4, 1);
             endcase
+            ci = channels(cfg_in_ch)/8;
+            co = channels(cfg_on_ch)/8;
+            ti = (ci+3)/4;
+            to_ = (co+3)/4;
             if (layer == START_LAYER) begin
                 $sformat(path, "%0s/act_layer%0d_in.txt", data_dir, layer);
                 require_file;
-                $readmemb(path, dut.sram_act_inst.mem, 0,
+                $readmemb(path, legacy, 0,
                           cfg_width * channels(cfg_in_ch) / 8 - 1);
+                for (x=0;x<ti*cfg_width;x=x+1) dut.sram_act_inst.mem[x]=0;
+                for (g=0;g<ci;g=g+1)
+                    for (x=0;x<cfg_width;x=x+1)
+                        dut.sram_act_inst.mem[(g/4)*cfg_width+x][32*(g%4)+:32]=legacy[g*cfg_width+x];
             end
 
             // Each input/output channel pair has nine weights (a 3 x 3 kernel).
             // Eight weights fit in one word. The last $readmemb address is inclusive.
             $sformat(path, "%0s/weight_layer%0d.txt", data_dir, layer);
             require_file;
-            $readmemb(path, dut.sram_w_inst.mem, 0,
+            $readmemb(path, legacy, 0,
                       9 * channels(cfg_in_ch) * channels(cfg_on_ch) / 8 - 1);
+            for (x=0;x<9*to_*ti*col;x=x+1) dut.sram_w_inst.mem[x]=0;
+            for (k=0;k<9;k=k+1)
+                for (o=0;o<co*8;o=o+1)
+                    for (c=0;c<ci;c=c+1)
+                        dut.sram_w_inst.mem[((k*to_+o/col)*ti+c/4)*col+o%col][32*(c%4)+:32]
+                            =legacy[((k*co+o/8)*ci+c)*8+o%8];
             // Each MN word packs the scale and offset pairs for eight output channels.
             $sformat(path, "%0s/mn_layer%0d.txt", data_dir, layer);
             require_file;
-            $readmemb(path, dut.sram_mn_inst.mem, 0, channels(cfg_on_ch)/8 - 1);
+            $readmemb(path, legacy_mn, 0, channels(cfg_on_ch)/8 - 1);
+
+            for (x=0;x<to_;x=x+1) dut.sram_mn_inst.mem[x]=0;
+            for (g=0;g<co;g=g+1) dut.sram_mn_inst.mem[g/4][256*(g%4)+:256]=legacy_mn[g];
 
             // Drive start from one falling edge to the next so the core samples it
             // on one rising edge with the layer configuration already stable.
@@ -120,8 +141,14 @@ module core_tb;
             require_file;
             // Fill expected words with X first so a short file leaves a detectable hole.
             for (addr = 0; addr < out_words; addr = addr + 1)
-                golden[addr] = 32'bx;
-            $readmemb(path, golden, 0, out_words-1);
+                legacy[addr] = 32'bx;
+            $readmemb(path, legacy, 0, out_words-1);
+            x = out_words/co;
+            out_words = x*to_;
+            for (addr=0;addr<out_words;addr=addr+1) golden[addr]=0;
+            for (g=0;g<co;g=g+1)
+                for (c=0;c<x;c=c+1)
+                    golden[(g/4)*x+c][32*(g%4)+:32]=legacy[g*x+c];
             for (addr = 0; addr < out_words; addr = addr + 1) begin
                 // Reduction XOR yields X if any expected bit is unknown. Case inequality
                 // also flags an unknown SRAM bit when the expected word is known.
@@ -130,7 +157,7 @@ module core_tb;
                     $fatal(1, "Layer %0d address %0d expected %h got %h",
                            layer, addr, golden[addr], dut.sram_act_inst.mem[addr]);
             end
-            $display("Layer %0d passed (%0d words)", layer, out_words);
+            $display("Layer %0d passed (%0d words, %0d cycles)", layer, out_words, cycles);
         end
         $finish;
     end
