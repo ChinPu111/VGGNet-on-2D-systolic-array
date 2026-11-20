@@ -1,4 +1,5 @@
 `timescale 1ns/1ns
+`timescale 1ns/1ns
 
 module core_tb;
     parameter integer START_LAYER = 1;
@@ -20,6 +21,7 @@ module core_tb;
     reg [act_line_bw-1:0] golden [0:8191];
     reg [8*512-1:0] data_dir, path;
     integer layer, addr, cycles, out_words;
+    integer result_fd;
 
     core dut (.clk(clk), .rst_n(rst_n), .start(start), .done(done),
               .cfg_i_ch(cfg_in_ch), .cfg_o_ch(cfg_on_ch),
@@ -61,10 +63,19 @@ module core_tb;
     endtask
 
     initial begin
+        // Save printed results in the simulator's working directory.
+        // "w" overwrites the file on each run.
+        result_fd = $fopen("core_results.txt", "w");
+        if (!result_fd)
+            $fatal(1, "Cannot open core_results.txt");
+
         // Run from the repository root or pass +DATA_DIR=<path> to the simulator.
-        if (!$value$plusargs("DATA_DIR=%s", data_dir)) data_dir = "tb/core/data";
+        if (!$value$plusargs("DATA_DIR=%s", data_dir))
+            data_dir = "tb/core/data";
+
         repeat (2) @(negedge clk);
         rst_n = 1;
+
         if (START_LAYER < 1 || START_LAYER > END_LAYER || END_LAYER > 12)
             $fatal(1, "Expected 1 <= START_LAYER <= END_LAYER <= 12, got %0d..%0d",
                    START_LAYER, END_LAYER);
@@ -125,20 +136,29 @@ module core_tb;
             @(negedge clk);
             start = 0;
             cycles = 0;
+
             // Sample on falling edges, after rising-edge updates. Only a known 1
             // means completion. The timeout also catches an undriven done signal.
             while (done !== 1'b1 && cycles < TIMEOUT_CYCLES) begin
                 @(negedge clk);
                 cycles = cycles + 1;
             end
-            if (done !== 1'b1) $fatal(1, "Layer %0d timed out", layer);
+
+            if (done !== 1'b1)
+                $fatal(1, "Layer %0d timed out", layer);
 
             // Eight output channels share a word; pooling quarters the pixel count.
             out_words = cfg_width * channels(cfg_on_ch) / 8;
-            if (cfg_pool_en) out_words = out_words / 4;
-            if (layer == 12) $sformat(path, "%0s/act_layer12_out.txt", data_dir);
-            else $sformat(path, "%0s/act_layer%0d_in.txt", data_dir, layer+1);
+            if (cfg_pool_en)
+                out_words = out_words / 4;
+
+            if (layer == 12)
+                $sformat(path, "%0s/act_layer12_out.txt", data_dir);
+            else
+                $sformat(path, "%0s/act_layer%0d_in.txt", data_dir, layer + 1);
+
             require_file;
+
             // Fill expected words with X first so a short file leaves a detectable hole.
             for (addr = 0; addr < out_words; addr = addr + 1)
                 legacy[addr] = 32'bx;
@@ -159,6 +179,8 @@ module core_tb;
             end
             $display("Layer %0d passed (%0d words, %0d cycles)", layer, out_words, cycles);
         end
+
+        $fclose(result_fd);
         $finish;
     end
 endmodule
