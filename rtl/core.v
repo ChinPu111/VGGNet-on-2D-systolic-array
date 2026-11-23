@@ -13,21 +13,35 @@ module core (
     input cfg_pool_en
 );
     corelet corelet_inst(
-
+        .clk(clk),
+        .reset(reset),
+        .l0_wr(l0_wr),
+        .l0_rd(l0_rd),
+        .ofifo_rd(ofifo_rd),
+        .inst_w(inst_w),
+        .acc(acc),
+        .l0_in(xmem_Q),
+        .ofifo_valid(ofifo_valid),
+        .ofifo_out(pmem_D),
+        .sfp_in(pmem_Q),
+        .sfp_out(sfp_out)
     );
-    sram_psum_a sram_psum_a_inst(
-
+    
+    sram_32b_w2048 xmem_inst (
+        .CLK(clk),
+        .D(D_xmem),
+        .Q(xmem_Q),
+        .CEN(CEN_xmem),
+        .WEN(WEN_xmem),
+        .A(A_xmem)
     );
-    sram_psum_b sram_psum_b_inst(
 
-    );
-    sram_act sram_act_inst(
-
-    );
-    sram_w sram_w_inst(
-        
-    );
-    sram_mn sram_mn_inst(
-
+    sram_128b_w2048 pmem_inst (
+        .CLK(clk),
+        .D(pmem_D),
+        .Q(pmem_Q),
+        .CEN(CEN_pmem),
+        .WEN(WEN_pmem),
+        .A(A_pmem)
     );
 endmodule

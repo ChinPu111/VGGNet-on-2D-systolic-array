@@ -1,5 +1,10 @@
 // tile control + submodule control
-module corelet(
+module corelet #(
+  parameter bw = 4,
+  parameter psum_bw = 16,
+  parameter col = 8,
+  parameter row = 8
+)(
     input clk;
     input rst_n;
 
@@ -22,27 +27,47 @@ module corelet(
     output [psum_bw*col-1 : 0] psum;
 );
     // submodules
-    sram_ctrl sram_ctrl_inst(
+
+    L0 L0_inst(
+        .clk     (clk),
+        .rst_n   (~reset),
+        .in      (l0_in),
+        .out     (l0_out),
+        .rd      (l0_rd),
+        .wr      ({col{l0_wr}}),
+        .o_full  (l0_full),
+        .o_ready (l0_ready),
+        .o_valid (l0_valid)
     );
 
-    L0 L0_inst();
+    ofifo ofifo_inst(
+        .clk(clk),
+        .rst_n(~reset),
+        .in(mac_out_s),
+        .out(ofifo_out),
+        .rd(ofifo_rd),
+        .wr(mac_valid),
+        .o_full(ofifo_full),
+        .o_ready(ofifo_ready),
+        .o_valid(ofifo_valid)
+    );
 
-    ofifo ofifo_inst();
+    mac_array mac_array_inst(
+        .clk(clk),
+        .reset(reset),
+        .in_w(l0_out),
+        .in_n({(col*psum_bw){1'b0}}),
+        .inst_w(inst_w),
+        .out_s(mac_out_s),
+        .valid(mac_valid)
+    );
 
-    mac_array mac_array_inst();
-
-    // tile control
-
-    always @(*)begin
-
-    end
-
-    always @(posedge clk or negedge rst_n)begin
-        if (!rst_n)begin
-
-        end else begin
-
-        end
-    end
+    sfp sfp_inst (
+        .clk(clk),
+        .reset(reset),
+        .acc(acc),
+        .in_data(sfp_in),
+        .out_data(sfp_out)
+    );
 
 endmodule

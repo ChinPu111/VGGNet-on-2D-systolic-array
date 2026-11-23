@@ -33,6 +33,6 @@ module ofifo (clk, in, out, rd, wr, o_full, rst_n, o_ready, o_valid);
         .o_full(full[i]),
         .in(in[i*psum_bw +: psum_bw]),
         .out(out[i*psum_bw +: psum_bw]),
-        .rst_n(rst_n));
+        .rst_n(~reset));
   end
 endmodule
