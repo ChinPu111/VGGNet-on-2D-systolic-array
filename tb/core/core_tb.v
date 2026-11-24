@@ -109,7 +109,7 @@ initial begin
   $dumpfile("core_tb.vcd");
   $dumpvars(0,core_tb);
 
-  x_file = $fopen("activation_tile0.txt", "r");
+  x_file = $fopen("tb/core/data/activation_tile0.txt", "r");
   // Following three lines are to remove the first three comment lines of the file
   x_scan_file = $fscanf(x_file,"%s", captured_data);
   x_scan_file = $fscanf(x_file,"%s", captured_data);
@@ -159,7 +159,7 @@ initial begin
     endcase
     
 
-    w_file = $fopen(w_file_name, "r");
+    w_file = $fopen({"tb/core/data/", w_file_name}, "r");
     // Following three lines are to remove the first three comment lines of the file
     w_scan_file = $fscanf(w_file,"%s", captured_data);
     w_scan_file = $fscanf(w_file,"%s", captured_data);
@@ -294,7 +294,8 @@ initial begin
 
 
   ////////// Accumulation /////////
-  out_file = $fopen("out.txt", "r");  
+  out_file = $fopen("tb/core/data/out.txt", "r");
+  acc_file = $fopen("tb/core/data/acc_address.txt", "r");
 
   // Following three lines are to remove the first three comment lines of the file
   out_scan_file = $fscanf(out_file,"%s", answer); 
