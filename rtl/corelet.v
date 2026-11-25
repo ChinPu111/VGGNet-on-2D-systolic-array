@@ -25,13 +25,12 @@ module corelet(
     sram_ctrl sram_ctrl_inst(
     );
 
-    L0 L0_inst();
+    l0 l0_inst();
 
     ofifo ofifo_inst();
 
     mac_array mac_array_inst();
 
-    // tile control
 
     always @(*)begin
 

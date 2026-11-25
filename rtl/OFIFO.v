@@ -1,12 +1,11 @@
-// Created by prof. Mingu Kang @VVIP Lab in UCSD ECE department
-// Please do not spread this code without permission 
-module ofifo (clk, in, out, rd, wr, o_full, rst_n, o_ready, o_valid);
+module ofifo (clk, rst_n, in, out, rd, wr, o_full, o_ready, o_valid);
   `include "param.vh"
-  input  clk;
-  input  [col-1:0] wr;
-  input  rd;
-  input  rst_n;
-  input  [psum_line_bw-1:0] in;
+
+  input clk;
+  input [col-1:0] wr;
+  input rd;
+  input rst_n;
+  input [psum_line_bw-1:0] in;
   output [psum_line_bw-1:0] out;
   output o_full;
   output o_ready;
@@ -14,25 +13,31 @@ module ofifo (clk, in, out, rd, wr, o_full, rst_n, o_ready, o_valid);
 
   wire [col-1:0] empty;
   wire [col-1:0] full;
-  wire rd_en;
-  
+  reg rd_en;
+
+  assign o_ready = !o_full; // no column FIFO is full
+  assign o_full = |full; // any column FIFO is full
+  assign o_valid = ~|empty; // at least one complete vector is ready to be read
+
   genvar i;
-
-  assign o_ready = !o_full;
-  assign o_full  = |full;
-  assign o_valid = ~|empty;
-  assign rd_en = rd && o_valid;
-
-  for (i=0; i<col ; i=i+1) begin : col_num
-    fifo_depth8 #(.bw(psum_bw)) fifo_instance (
-        .rd_clk(clk),
-        .wr_clk(clk),
+  generate
+    for (i=0; i<col; i=i+1) begin : col_num
+      fifo #(.DATA_WIDTH(psum_bw), .DEPTH(ofifo_depth)) fifo_instance (
+        .clk(clk),
+        .rst_n(rst_n),
         .rd(rd_en),
-        .wr(wr[i] && !full[i]),
+        .wr(wr[i]),
         .o_empty(empty[i]),
         .o_full(full[i]),
         .in(in[i*psum_bw +: psum_bw]),
-        .out(out[i*psum_bw +: psum_bw]),
-        .rst_n(rst_n));
+        .out(out[i*psum_bw +: psum_bw]));
+    end
+  endgenerate
+
+  always @(posedge clk) begin
+    if (!rst_n)
+      rd_en <= 0;
+    else
+      rd_en <= rd;
   end
 endmodule

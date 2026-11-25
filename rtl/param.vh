@@ -8,6 +8,12 @@ localparam row = 8;
 localparam psum_bw = 32;
 localparam bw = 4;
 
+// l0
+localparam l0_depth = 32*32;
+
+// ofifo
+localparam ofifo_depth = col;
+
 // psum_mem
 localparam psum_line_bw = psum_bw*col;
 localparam psum_depth = 65536/col; // max(nij * o) / col
