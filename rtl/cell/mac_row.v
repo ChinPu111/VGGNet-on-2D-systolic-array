@@ -1,6 +1,7 @@
 // Created by prof. Mingu Kang @VVIP Lab in UCSD ECE department
 // Please do not spread this code without permission 
-module mac_row (clk, out_s, in_w, in_n, valid, inst_w, reset);
+module mac_row (clk, out_s, in_w, in_n, valid, inst_w, reset, weight_reset);
+  input weight_reset;
 
   parameter bw = 4;
   parameter psum_bw = 16;
@@ -23,6 +24,7 @@ module mac_row (clk, out_s, in_w, in_n, valid, inst_w, reset);
   for (i=1; i < col+1 ; i=i+1) begin : col_num
       mac_tile #(.bw(bw), .psum_bw(psum_bw)) mac_tile_instance (
         .clk(clk),
+        .weight_reset(weight_reset),
         .reset(reset),
         .in_w(in_bus[bw*(i-1) +:bw]),
         .out_e(in_bus[bw*(i) +:bw]),

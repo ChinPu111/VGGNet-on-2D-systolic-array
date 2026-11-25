@@ -1,6 +1,7 @@
 // Created by prof. Mingu Kang @VVIP Lab in UCSD ECE department
 // Please do not spread this code without permission 
-module mac_array (clk, rst_n, out_s, in_w, in_n, inst_w, valid);
+module mac_array (clk, rst_n, out_s, in_w, in_n, inst_w, valid, weight_reset);
+  input weight_reset;
 
   input  clk, rst_n;
   output [psum_bw*col-1:0] out_s;
@@ -18,6 +19,7 @@ module mac_array (clk, rst_n, out_s, in_w, in_n, inst_w, valid);
   for (i=1; i < row+1 ; i=i+1) begin : row_num
       mac_row #(.bw(bw), .psum_bw(psum_bw), .col(col)) mac_row_instance (
         .clk(clk),
+        .weight_reset(weight_reset),
         .reset(!rst_n),
         .out_s(psum_bus[psum_bw*col*(i) +:psum_bw*col]),
         .in_n(psum_bus[psum_bw*col*(i-1) +:psum_bw*col]), // previous stage psum

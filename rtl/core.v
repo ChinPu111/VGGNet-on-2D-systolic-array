@@ -13,7 +13,9 @@ module core (
     input cfg_pool_en
 );
     corelet corelet_inst(
-
+        .clk(clk), .rst_n(rst_n), .start(start), .done(done),
+        .cfg_i_ch(cfg_in_ch), .cfg_o_ch(cfg_on_ch),
+        .cfg_size({5'b0, cfg_width}), .cfg_pool_en(cfg_pool_en)
     );
     sram_psum_a sram_psum_a_inst(
 
