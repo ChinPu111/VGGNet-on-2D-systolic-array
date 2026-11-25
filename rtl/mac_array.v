@@ -18,7 +18,7 @@ module mac_array (clk, rst_n, out_s, in_w, in_n, inst_w, valid);
   for (i=1; i < row+1 ; i=i+1) begin : row_num
       mac_row #(.bw(bw), .psum_bw(psum_bw), .col(col)) mac_row_instance (
         .clk(clk),
-        .reset(reset),
+        .reset(!rst_n),
         .out_s(psum_bus[psum_bw*col*(i) +:psum_bw*col]),
         .in_n(psum_bus[psum_bw*col*(i-1) +:psum_bw*col]), // previous stage psum
         .in_w(in_w[bw*(i-1) +:bw]),

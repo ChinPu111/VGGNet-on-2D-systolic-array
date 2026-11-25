@@ -1,4 +1,4 @@
-module L0 (clk, in, out, rd, wr, o_full, rst_n, o_ready, o_valid);
+module l0 (clk, in, out, rd, wr, o_full, rst_n, o_ready, o_valid);
   `include "param.vh"
 
   input clk;
@@ -20,7 +20,7 @@ module L0 (clk, in, out, rd, wr, o_full, rst_n, o_ready, o_valid);
 
   genvar i;
   generate
-    for (i=0; i<col; i=i+1) begin : col_num
+    for (i=0; i<row; i=i+1) begin : row_num
       fifo #(.DATA_WIDTH(bw), .DEPTH(l0_depth)) l0_inst (
         .clk(clk),
         .rst_n(rst_n),

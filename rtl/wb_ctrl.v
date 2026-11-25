@@ -1,6 +1,6 @@
 `define MEM_A 0
 `define MEM_B 1
-module psum_ctrl (
+module wb_ctrl (
     clk, rst_n, target_mem, i_psum_addr, i_wen_n, i_first_pass,
     i_ofifo_data, o_ofifo_rd,
     i_a_rdata, o_a_wdata, o_a_addr, o_a_cen_n, o_a_wen_n,
@@ -40,7 +40,6 @@ module psum_ctrl (
     reg [psum_addr_bw-1:0] psum_addr_q;
 
 
-    reg [psum_line_bw-1:0] ofifo_data_q;
     integer i;
     always @(*)begin
         //default
@@ -54,7 +53,7 @@ module psum_ctrl (
         o_b_addr = 0;
         o_b_wdata = 0;
 
-        o_ofifo_rd = !i_wen_n;
+        o_ofifo_rd = 0;
         if (!i_wen_n && !i_first_pass) begin
             if (target_mem == `MEM_A)begin
                 // initiate B read
@@ -67,17 +66,18 @@ module psum_ctrl (
             end
         end
         if (!wen_n_q) begin
+            o_ofifo_rd = 1;
             if (target_mem_q == `MEM_A)begin
                 // initiate A write
                 o_a_wen_n = 0;
                 o_a_cen_n = 0;
                 o_a_addr = psum_addr_q;
                 if (first_pass_q)begin
-                    o_a_wdata = ofifo_data_q;
+                    o_a_wdata = i_ofifo_data;
                 end else begin
                     for (i=0; i<col; i=i+1)begin
                         o_a_wdata[i*psum_bw +: psum_bw]
-                            = $signed(ofifo_data_q[i*psum_bw +: psum_bw]) 
+                            = $signed(i_ofifo_data[i*psum_bw +: psum_bw]) 
                                 + $signed(i_b_rdata[i*psum_bw +: psum_bw]);
                     end
                 end
@@ -87,11 +87,11 @@ module psum_ctrl (
                 o_b_cen_n = 0;
                 o_b_addr = psum_addr_q;
                 if (first_pass_q)begin
-                    o_b_wdata = ofifo_data_q;
+                    o_b_wdata = i_ofifo_data;
                 end else begin
                     for (i=0; i<col; i=i+1)begin
                         o_b_wdata[i*psum_bw +: psum_bw]
-                            = $signed(ofifo_data_q[i*psum_bw +: psum_bw]) 
+                            = $signed(i_ofifo_data[i*psum_bw +: psum_bw]) 
                                 + $signed(i_a_rdata[i*psum_bw +: psum_bw]);
                     end
                 end
@@ -106,7 +106,6 @@ module psum_ctrl (
             first_pass_q <= 0;
             wen_n_q <= 1;
         end else begin
-            if (!i_wen_n) ofifo_data_q <= i_ofifo_data;
             target_mem_q <= target_mem;
             psum_addr_q <= i_psum_addr;
             first_pass_q <= i_first_pass;

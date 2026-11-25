@@ -34,10 +34,11 @@ module ofifo (clk, rst_n, in, out, rd, wr, o_full, o_ready, o_valid);
     end
   endgenerate
 
-  always @(posedge clk) begin
-    if (!rst_n)
+  always @(posedge clk or negedge rst_n)begin
+    if(!rst_n)begin
       rd_en <= 0;
-    else
-      rd_en <= rd;
+    end else begin
+      rd_en <= rd;  
+    end
   end
 endmodule

@@ -6,7 +6,7 @@ module fifo #(
     input rst_n;
 
     input [DATA_WIDTH-1:0] in;
-    output reg [DATA_WIDTH-1:0] out;
+    output [DATA_WIDTH-1:0] out;
 
     input rd;
     input wr;
@@ -14,9 +14,12 @@ module fifo #(
     output o_full;
     output o_empty;
 
-    reg [$clog2(DEPTH):0] w_ptr;
-    reg [$clog2(DEPTH):0] r_ptr;
+    localparam ADDR_WIDTH = $clog2(DEPTH);
+    reg [ADDR_WIDTH:0] w_ptr;
+    reg [ADDR_WIDTH:0] r_ptr;
     reg [DATA_WIDTH-1:0] data [0:DEPTH-1];
+
+    assign out = data[r_ptr[ADDR_WIDTH-1:0]];
 
     always @(posedge clk or negedge rst_n) begin
         if (!rst_n) begin
@@ -25,17 +28,16 @@ module fifo #(
         end
         else begin
             if (wr & !o_full) begin
-                data[w_ptr[DEPTH-1:0]] <= in;
+                data[w_ptr[ADDR_WIDTH-1:0]] <= in;
                 w_ptr <= w_ptr + 1'b1;
                 end
             if (rd & !o_empty) begin
-                out <= data[r_ptr[DEPTH-1:0]];
                 r_ptr <= r_ptr + 1'b1;
                 end
         end
     end
 
     assign o_empty = (w_ptr == r_ptr);
-    assign o_full = (w_ptr[DEPTH] != r_ptr[DEPTH]) && (w_ptr[DEPTH-1:0] == r_ptr[DEPTH-1:0]);
+    assign o_full = (w_ptr[ADDR_WIDTH] != r_ptr[ADDR_WIDTH]) && (w_ptr[ADDR_WIDTH-1:0] == r_ptr[ADDR_WIDTH-1:0]);
 
 endmodule
