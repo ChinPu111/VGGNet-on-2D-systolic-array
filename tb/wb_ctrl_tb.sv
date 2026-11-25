@@ -10,14 +10,8 @@ wire o_a_cen_n,o_a_wen_n,o_b_cen_n,o_b_wen_n,o_ofifo_rd,valid;
 always #5 clk=~clk;
 wb_ctrl dut(.*);
 ofifo f(.clk(clk),.rst_n(rst_n),.wr(wr),.rd(o_ofifo_rd),.in(din),.out(i_ofifo_data),.o_valid(valid),.o_ready(),.o_full());
-sram_psum_a a(clk,o_a_wdata,i_a_rdata,o_a_cen_n,o_a_wen_n,o_a_addr);
-sram_psum_b b(clk,o_b_wdata,i_b_rdata,o_b_cen_n,o_b_wen_n,o_b_addr);
-// These SRAM models declare reset internally rather than as a port.
-initial begin
-    force a.rst_n = rst_n;
-    force b.rst_n = rst_n;
-end
-
+sram_psum_a a(clk,o_a_wdata,i_a_rdata,o_a_cen_n,o_a_wen_n,o_a_addr,rst_n);
+sram_psum_b b(clk,o_b_wdata,i_b_rdata,o_b_cen_n,o_b_wen_n,o_b_addr,rst_n);
 wire [psum_line_bw-1:0] stored_a3 = a.mem[3], stored_b3 = b.mem[3];
 wire [psum_line_bw-1:0] stored_a5 = a.mem[5], stored_b5 = b.mem[5];
 

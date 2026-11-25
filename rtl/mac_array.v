@@ -1,6 +1,7 @@
 // Created by prof. Mingu Kang @VVIP Lab in UCSD ECE department
 // Please do not spread this code without permission 
 module mac_array (clk, rst_n, out_s, in_w, in_n, inst_w, valid, weight_reset);
+  `include "param.vh"
   input weight_reset;
 
   input  clk, rst_n;

@@ -1,4 +1,4 @@
-module l0 (clk, in, out, rd, wr, o_full, rst_n, o_ready, o_valid);
+module l0 (clk, in, out, rd, wr, o_full, rst_n, o_ready);
   `include "param.vh"
 
   input clk;
@@ -9,7 +9,6 @@ module l0 (clk, in, out, rd, wr, o_full, rst_n, o_ready, o_valid);
   output [row*bw-1:0] out;
   output o_full;
   output o_ready;
-  output o_valid;
 
   wire [col-1:0] empty;
   wire [col-1:0] full;
