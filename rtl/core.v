@@ -7,9 +7,9 @@ module core (
     output done,
 
     // layer config
-    input [2:0] cfg_in_ch, // 8, 64, 128, 256, 512, 3
-    input [2:0] cfg_on_ch, // 8, 64, 128, 256, 512
-    input [5:0] cfg_width,
+    input [2:0] cfg_i_ch, // 8, 64, 128, 256, 512, 3
+    input [2:0] cfg_o_ch, // 8, 64, 128, 256, 512
+    input [cfg_size_bw-1:0] cfg_size,
     input cfg_pool_en
 );
     `include "param.vh"
@@ -36,8 +36,8 @@ module core (
 
     corelet corelet_inst(
         .clk(clk), .rst_n(rst_n), .start(start), .done(done),
-        .cfg_i_ch(cfg_in_ch), .cfg_o_ch(cfg_on_ch),
-        .cfg_size(cfg_width), .cfg_pool_en(cfg_pool_en),
+        .cfg_i_ch(cfg_i_ch), .cfg_o_ch(cfg_o_ch),
+        .cfg_size(cfg_size), .cfg_pool_en(cfg_pool_en),
         .i_act_rdata(act_rdata), .o_act_wdata(act_wdata), .o_act_addr(act_addr),
         .o_act_cen_n(act_cen_n), .o_act_wen_n(act_wen_n),
         .i_w_rdata(w_rdata), .o_w_wdata(w_wdata), .o_w_addr(w_addr),

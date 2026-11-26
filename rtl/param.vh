@@ -8,11 +8,14 @@ localparam row = 8;
 localparam psum_bw = 32;
 localparam bw = 4;
 
+localparam max_map_size = 1024;
+localparam cfg_size_bw = $clog2(max_map_size + 1);
 // l0
-localparam l0_depth = 32*32;
+localparam l0_depth = 2 * col;
+localparam pad = 1;
 
 // ofifo
-localparam ofifo_depth = col;
+localparam ofifo_depth = 2 * col;
 
 // psum_mem
 localparam psum_line_bw = psum_bw*col;

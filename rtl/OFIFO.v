@@ -25,7 +25,7 @@ module ofifo (clk, rst_n, in, out, rd, wr, o_full, o_ready, o_valid);
       fifo #(.DATA_WIDTH(psum_bw), .DEPTH(ofifo_depth)) fifo_instance (
         .clk(clk),
         .rst_n(rst_n),
-        .rd(rd_en),
+        .rd(rd),
         .wr(wr[i]),
         .o_empty(empty[i]),
         .o_full(full[i]),
@@ -33,12 +33,4 @@ module ofifo (clk, rst_n, in, out, rd, wr, o_full, o_ready, o_valid);
         .out(out[i*psum_bw +: psum_bw]));
     end
   endgenerate
-
-  always @(posedge clk or negedge rst_n)begin
-    if(!rst_n)begin
-      rd_en <= 0;
-    end else begin
-      rd_en <= rd;  
-    end
-  end
 endmodule
