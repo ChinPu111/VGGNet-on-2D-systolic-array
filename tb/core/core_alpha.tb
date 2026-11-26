@@ -1,0 +1,303 @@
+// +alpha integration test: tiled VGG layers, fused BN/requantization and pooling.
+// vlog -sv +define+ALPHA_TEAM_CORE core_alpha.tb <team start/done RTL sources>
+// Top = core_alpha_tb. The basic instruction core is a DIFFERENT interface.
+// Without ALPHA_TEAM_CORE, only +DATA_CHECK_ONLY is allowed (no hardware pass).
+// Initial activations, weights and MN use the team's documented SRAM host taps.
+// Computed activations are NEVER replaced with a golden between layers.
+`timescale 1ns/1ps
+
+module core_alpha_tb;
+  parameter integer ACT_DEPTH=8192, WEIGHT_DEPTH=294912, MN_DEPTH=64;
+  parameter integer MAX_LAYERS=32, FRACTION_BITS=12;
+  parameter integer LAYER_TIMEOUT=10000000, GLOBAL_TIMEOUT=200000000;
+  parameter integer MAX_DIAGNOSTICS=12;
+  reg clk=0,rst_n=0,start=0;
+  wire done;
+  reg [2:0] cfg_in_ch=0,cfg_on_ch=0;
+  reg [5:0] cfg_width=0;
+  reg cfg_pool_en=0;
+`ifdef ALPHA_TEAM_CORE
+  core dut(.clk(clk),.rst_n(rst_n),.start(start),.done(done),
+    .cfg_in_ch(cfg_in_ch),.cfg_on_ch(cfg_on_ch),.cfg_width(cfg_width),.cfg_pool_en(cfg_pool_en));
+`else
+  assign done=1'bx;
+`endif
+  always #5 clk=~clk;
+
+  integer cin[1:MAX_LAYERS],cout[1:MAX_LAYERS],width[1:MAX_LAYERS];
+  integer pool[1:MAX_LAYERS],precision[1:MAX_LAYERS];
+  reg [31:0] input_words[0:ACT_DEPTH-1],golden[0:ACT_DEPTH-1];
+  reg [31:0] weight_words[0:WEIGHT_DEPTH-1];
+  reg [255:0] mn_words[0:MN_DEPTH-1];
+  string data_dir,vector_dir,output_dir,map_path;
+  integer layer_count=0,first_layer=1,last_layer=0,layer,addr,ignored;
+  integer nin,nout,nweights,nmn,out_width,cycles,cycle_count=0;
+  integer completed=0,alpha_completed=0,errors=0,comparisons=0;
+  integer checked_layers=0,chained_transitions=0,host_activation_loads=0;
+  integer input_tiled_layers=0,output_tiled_layers=0,both_tiled_layers=0;
+  integer pooled_layers=0,unpooled_layers=0;
+  integer summary_fd=0,layers_fd=0,actual_fd=0,start_errors;
+  bit data_only=0,self_test=0,run_started=0;
+  reg [31:0] observed;
+
+  always @(posedge clk) begin
+    cycle_count=cycle_count+1;
+    if(cycle_count>=GLOBAL_TIMEOUT) $fatal(1,"ALPHA_GLOBAL_TIMEOUT");
+    if(run_started && !rst_n) $fatal(1,"ALPHA_RESET: reset between chained layers is prohibited");
+  end
+  function automatic integer channel_code(input integer count);
+    case(count)
+      8:channel_code=0;64:channel_code=1;128:channel_code=2;
+      256:channel_code=3;512:channel_code=4;
+      default:channel_code=-1;
+    endcase
+  endfunction
+  task automatic summary(input string status);
+    begin
+      if(summary_fd) begin
+        $fdisplay(summary_fd,"status,checked_layers,comparisons,errors,chained_transitions,host_activation_loads,input_tiled_layers,output_tiled_layers,both_tiled_layers,pooled_layers,unpooled_layers,fraction_bits,cycles,alpha_completed");
+        $fdisplay(summary_fd,"%s,%0d,%0d,%0d,%0d,%0d,%0d,%0d,%0d,%0d,%0d,%0d,%0d,%0d",status,
+          checked_layers,comparisons,errors,chained_transitions,host_activation_loads,
+          input_tiled_layers,output_tiled_layers,both_tiled_layers,pooled_layers,unpooled_layers,
+          FRACTION_BITS,cycle_count,alpha_completed);
+        $fflush(summary_fd);
+      end
+    end
+  endtask
+  task automatic fail_run(input string reason);
+    begin summary("FAIL_ALPHA");$fatal(1,"%s",reason);end
+  endtask
+  task automatic check_word(input string stage,input integer at,input [31:0] actual,input [31:0] expected);
+    begin
+      comparisons=comparisons+1;
+      if(actual!==expected) begin
+        errors=errors+1;
+        if(errors<=MAX_DIAGNOSTICS)
+          $display("MISMATCH layer=%0d %s addr=%0d expected=%h actual=%h",layer,stage,at,expected,actual);
+      end
+    end
+  endtask
+
+  task automatic read_map;
+    integer fd,result,l,ci,co,w,p,f,tokens;
+    reg [8*4096-1:0] text_line;
+    string trailing,first_token;
+    begin
+      fd=$fopen(map_path,"r");if(!fd) $fatal(1,"MAP_OPEN: run verification/prepare_data.py: %s",map_path);
+      while(!$feof(fd)) begin
+        text_line=0;trailing="";first_token="";result=$fgets(text_line,fd);
+        if(!result && !$feof(fd)) $fatal(1,"MAP_READ");
+        tokens=$sscanf(text_line,"%s",first_token);
+        if(tokens>0 && first_token.len()>0 && first_token[0]!=8'h23 &&
+           !(first_token.len()>1 && first_token[0]==8'h2f && first_token[1]==8'h2f)) begin
+          tokens=$sscanf(text_line,"%d %d %d %d %d %d %s",l,ci,co,w,p,f,trailing);
+          if(tokens!=6 || l!=layer_count+1 || l<1 || l>MAX_LAYERS ||
+             channel_code(ci)<0 || channel_code(co)<0 || w<1 || w>32 ||
+             (p!=0 && p!=1) || (p && w%2) || f!=FRACTION_BITS)
+            $fatal(1,"MAP_FORMAT: sequential layer cin cout width pool F; F must match RTL/testbench (%0d)",FRACTION_BITS);
+          cin[l]=ci;cout[l]=co;width[l]=w;pool[l]=p;precision[l]=f;
+          if(l>1 && (ci!=cout[l-1] || w!=(pool[l-1]?width[l-1]/2:width[l-1])))
+            $fatal(1,"MAP_CHAIN: layer %0d input shape does not match preceding output",l);
+          if(ci*w*w/8>ACT_DEPTH || co*(p?w/2:w)*(p?w/2:w)/8>ACT_DEPTH ||
+             9*ci*co/8>WEIGHT_DEPTH || co/8>MN_DEPTH)
+            $fatal(1,"MAP_CAPACITY: layer %0d exceeds declared SRAM capacities",l);
+          layer_count=l;
+        end
+      end
+      $fclose(fd);if(!layer_count) $fatal(1,"MAP_EMPTY");
+    end
+  endtask
+
+  // Kind: 0=reference input, 1=weights, 2=MN, 3=golden output. Strict counts,
+  // known binary bits and one packed word per line prevent short/X data passes.
+  task automatic read_binary(input string path,input integer bits,input integer count,input integer kind);
+    integer fd,result,words,tokens,b;
+    reg [8*4096-1:0] text_line;
+    reg [255:0] packed_word;
+    string token,trailing;
+    begin
+      fd=$fopen(path,"r");if(!fd) $fatal(1,"FILE_OPEN: %s",path);
+      words=0;
+      while(!$feof(fd)) begin
+        token="";trailing="";text_line=0;result=$fgets(text_line,fd);
+        if(!result && !$feof(fd)) $fatal(1,"FILE_READ: %s",path);
+        tokens=$sscanf(text_line,"%s %s",token,trailing);
+        if(tokens>0 && token.len()>0 && token[0]!=8'h23 &&
+           !(token.len()>1 && token[0]==8'h2f && token[1]==8'h2f)) begin
+          if(tokens>1 && trailing[0]!=8'h23 &&
+             !(trailing.len()>1 && trailing[0]==8'h2f && trailing[1]==8'h2f))
+            $fatal(1,"FILE_FORMAT: %s",path);
+          if(words>=count) $fatal(1,"FILE_LONG: %s expected %0d",path,count);
+          if(token.len()!=bits) $fatal(1,"FILE_WIDTH: %s expected %0d",path,bits);
+          packed_word=0;
+          for(b=0;b<bits;b=b+1) begin
+            if(token[b]!=8'h30 && token[b]!=8'h31) $fatal(1,"FILE_DIGIT: %s",path);
+            packed_word[bits-1-b]=(token[b]==8'h31);
+          end
+          case(kind)
+            0:input_words[words]=packed_word[31:0];
+            1:weight_words[words]=packed_word[31:0];
+            2:mn_words[words]=packed_word;
+            3:golden[words]=packed_word[31:0];
+            default:$fatal(1,"FILE_KIND");
+          endcase
+          words=words+1;
+        end
+      end
+      $fclose(fd);
+      if(words!=count) $fatal(1,"FILE_SHORT: %s expected %0d got %0d",path,count,words);
+    end
+  endtask
+
+  // These are the ONLY host access hooks to adapt if SRAM instance names change.
+  // Host writes initial input once, then W and MN per layer. Never write golden
+  // outputs or later-layer activations to DUT memory, and never force DONE.
+  task automatic host_initial_input;
+    integer i;
+    begin
+`ifdef ALPHA_TEAM_CORE
+      if(host_activation_loads!=0) fail_run("HOST_RELOAD: cannot replace computed activations between layers");
+      if($size(dut.sram_act_inst.mem)<nin) fail_run("RTL_ACT_CAPACITY");
+      for(i=0;i<nin;i=i+1) dut.sram_act_inst.mem[i]=input_words[i];
+      host_activation_loads=host_activation_loads+1;
+`else
+      fail_run("ALPHA_INTERFACE_REQUIRED: compile with ALPHA_TEAM_CORE and the team's start/done core");
+`endif
+    end
+  endtask
+  task automatic host_parameters;
+    integer i;
+    begin
+`ifdef ALPHA_TEAM_CORE
+      if($size(dut.sram_w_inst.mem)<nweights || $size(dut.sram_mn_inst.mem)<nmn)
+        fail_run("RTL_PARAMETER_MEMORY_CAPACITY");
+      for(i=0;i<nweights;i=i+1) begin
+        dut.sram_w_inst.mem[i]=weight_words[i];
+        if(dut.sram_w_inst.mem[i]!==weight_words[i]) fail_run("WEIGHT_LOAD");
+      end
+      for(i=0;i<nmn;i=i+1) begin
+        dut.sram_mn_inst.mem[i]=mn_words[i];
+        if(dut.sram_mn_inst.mem[i]!==mn_words[i]) fail_run("MN_LOAD");
+      end
+`else
+      fail_run("ALPHA_INTERFACE_REQUIRED");
+`endif
+    end
+  endtask
+  task automatic read_activation(input integer at,output [31:0] value);
+    begin
+`ifdef ALPHA_TEAM_CORE
+      value=dut.sram_act_inst.mem[at];
+`else
+      value=32'bx;
+`endif
+    end
+  endtask
+
+  task automatic execute_layer;
+    begin
+      @(negedge clk);
+      cfg_in_ch=3'(channel_code(cin[layer]));cfg_on_ch=3'(channel_code(cout[layer]));
+      cfg_width=6'(width[layer]);cfg_pool_en=1'(pool[layer]);start=1;
+      @(posedge clk);#1;
+      if(done!==1'b0) fail_run("DONE_START: done must be known low when a new start is accepted");
+      @(negedge clk);start=0;cycles=0;
+      while(done!==1'b1 && cycles<LAYER_TIMEOUT) begin
+        @(posedge clk);#1;cycles=cycles+1;
+        if(done!==1'b0 && done!==1'b1) fail_run("DONE_X: RTL completion is undriven or unknown");
+      end
+      if(done!==1'b1) fail_run($sformatf("LAYER_TIMEOUT: layer %0d",layer));
+    end
+  endtask
+
+  initial begin
+    if(FRACTION_BITS<1 || FRACTION_BITS>30 || MAX_LAYERS<1 || MAX_DIAGNOSTICS<1 ||
+       LAYER_TIMEOUT<1 || GLOBAL_TIMEOUT<1 || ACT_DEPTH<1 || WEIGHT_DEPTH<1 || MN_DEPTH<1)
+      $fatal(1,"INVALID_ALPHA_PARAMETERS");
+    data_dir="tb/core/data";vector_dir="tb/core/verification/generated";output_dir=".";
+    ignored=$value$plusargs("DATA_DIR=%s",data_dir);
+    ignored=$value$plusargs("VECTOR_DIR=%s",vector_dir);
+    ignored=$value$plusargs("OUTPUT_DIR=%s",output_dir);
+    map_path=$sformatf("%s/alpha_layers.txt",vector_dir);
+    ignored=$value$plusargs("LAYER_MAP=%s",map_path);
+    data_only=$test$plusargs("DATA_CHECK_ONLY");self_test=$test$plusargs("TB_SELF_TEST");
+    summary_fd=$fopen($sformatf("%s/alpha_summary.csv",output_dir),"w");
+    layers_fd=$fopen($sformatf("%s/alpha_layers.csv",output_dir),"w");
+    if(!summary_fd || !layers_fd) $fatal(1,"OUTPUT_OPEN: OUTPUT_DIR must exist");
+`ifndef ALPHA_TEAM_CORE
+    if(!data_only) fail_run("ALPHA_INTERFACE_REQUIRED: basic instruction core is not the multi-layer start/done core; see verification/README.md");
+`endif
+    read_map();last_layer=layer_count;
+    ignored=$value$plusargs("FIRST_LAYER=%d",first_layer);
+    ignored=$value$plusargs("LAST_LAYER=%d",last_layer);
+    if(first_layer<1 || last_layer>layer_count || first_layer>last_layer) $fatal(1,"LAYER_RANGE");
+    $display("ALPHA RUN: layers=%0d..%0d F=%0d; data-only=%0d self-test=%0d",first_layer,last_layer,FRACTION_BITS,data_only,self_test);
+    $display("REFERENCE: input act_layerL; output act_layer(L+1), last act_layerL_out; pooling/quantization included");
+    $fdisplay(layers_fd,"layer,input_channels,output_channels,width,pool,input_tiles,output_tiles,input_words,output_words,cycles,mismatches");
+    if(!data_only) begin
+      repeat(4) @(posedge clk);
+      @(negedge clk);rst_n=1;
+      repeat(2) @(posedge clk);#1;
+      if(done!==1'b0) fail_run("ALPHA_RTL_UNCONNECTED: done must be driven low after reset");
+      run_started=1;
+    end
+    for(layer=first_layer;layer<=last_layer;layer=layer+1) begin
+      nin=cin[layer]*width[layer]*width[layer]/8;
+      out_width=pool[layer]?width[layer]/2:width[layer];
+      nout=cout[layer]*out_width*out_width/8;
+      nweights=9*cin[layer]*cout[layer]/8;nmn=cout[layer]/8;
+      read_binary($sformatf("%s/act_layer%0d_in.txt",data_dir,layer),32,nin,0);
+      read_binary($sformatf("%s/weight_layer%0d.txt",data_dir,layer),32,nweights,1);
+      read_binary($sformatf("%s/mn_layer%0d.txt",data_dir,layer),256,nmn,2);
+      if(layer<layer_count)
+        read_binary($sformatf("%s/act_layer%0d_in.txt",data_dir,layer+1),32,nout,3);
+      else read_binary($sformatf("%s/act_layer%0d_out.txt",data_dir,layer),32,nout,3);
+      cycles=0;start_errors=errors;
+      if(!data_only) begin
+        @(negedge clk);
+        if(layer==first_layer) host_initial_input();
+        host_parameters();
+        for(addr=0;addr<nin;addr=addr+1) begin
+          read_activation(addr,observed);
+          check_word("actual chained input",addr,observed,input_words[addr]);
+        end
+        if(errors!=start_errors) fail_run("CHAIN_INPUT: prior computed output differs from this layer input; no golden reload performed");
+        if(layer>first_layer) chained_transitions=chained_transitions+1;
+        execute_layer();
+        actual_fd=$fopen($sformatf("%s/actual_layer%0d.txt",output_dir,layer),"w");
+        if(!actual_fd) $fatal(1,"ACTUAL_OUTPUT_OPEN");
+        for(addr=0;addr<nout;addr=addr+1) begin
+          read_activation(addr,observed);check_word("postprocessed output",addr,observed,golden[addr]);
+          $fdisplay(actual_fd,"%032b",observed);
+        end
+        $fclose(actual_fd);
+      end
+      checked_layers=checked_layers+1;
+      if(cin[layer]>8) input_tiled_layers=input_tiled_layers+1;
+      if(cout[layer]>8) output_tiled_layers=output_tiled_layers+1;
+      if(cin[layer]>8 && cout[layer]>8) both_tiled_layers=both_tiled_layers+1;
+      if(pool[layer]) pooled_layers=pooled_layers+1;else unpooled_layers=unpooled_layers+1;
+      $fdisplay(layers_fd,"%0d,%0d,%0d,%0d,%0d,%0d,%0d,%0d,%0d,%0d,%0d",layer,
+        cin[layer],cout[layer],width[layer],pool[layer],cin[layer]/8,cout[layer]/8,nin,nout,cycles,errors-start_errors);
+      $fflush(layers_fd);
+      if(errors!=start_errors) fail_run("ALPHA_OUTPUT: tiling/BN/rounding/clip/ReLU/pooling output mismatch");
+      $display("%s layer=%0d Cin=%0d Cout=%0d pool=%0d words=%0d",data_only?"DATA_SHAPE_CHECKED":"HARDWARE_LAYER_CHECKED",layer,cin[layer],cout[layer],pool[layer],nout);
+      if(!data_only) repeat(2) @(negedge clk);
+    end
+    if(data_only) summary("PASS_DATA_SHAPES_ONLY");
+    else begin
+      if(host_activation_loads!=1 || chained_transitions!=last_layer-first_layer)
+        fail_run("CHAIN_COUNTS: exactly one host activation load is required");
+      if(first_layer==1 && last_layer==layer_count) begin
+        if(!input_tiled_layers || !output_tiled_layers || !both_tiled_layers || !pooled_layers || !unpooled_layers)
+          fail_run("ALPHA_COVERAGE: full suite must include input/output tiling and both pooling modes");
+        alpha_completed=!self_test;
+        summary(self_test?"PASS_TB_CONTRACT":"PASS_ALPHA");
+      end else summary(self_test?"PASS_TB_CONTRACT":"PASS_ALPHA_SUBSET");
+    end
+    $fclose(summary_fd);$fclose(layers_fd);
+    $display("ALPHA RESULT: layers=%0d comparisons=%0d errors=%0d alpha_completed=%0d",checked_layers,comparisons,errors,alpha_completed);
+    $display("SCOPE: convolution-block pipeline after recorded Conv0; no classifier/checkpoint accuracy or FPGA metric claim");
+    completed=1;$finish;
+  end
+endmodule

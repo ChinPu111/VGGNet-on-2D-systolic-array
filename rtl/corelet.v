@@ -1,48 +1,71 @@
 // tile control + submodule control
-module corelet(
-    input clk;
-    input rst_n;
-
-    input start;
-    output done;
-    
-    input [w_line_bw-1:0] i_FIFO;
-    
-    // sram_control
-    input [psum_bw*col-1 : 0] psum_a;
-    input [psum_bw*col-1 : 0] psum_b;
-
-    output [psum_addr_bw-1 : 0] addr_a;
-    output [psum_addr_bw-1 : 0] addr_b;
-    
-    // weight
-    input [w_line_bw-1 : 0] i_w;
-    output [w_addr_bw-1 : 0] addr_w;
-
-    output [psum_bw*col-1 : 0] psum;
+module corelet (
+  clk, reset, l0_wr, l0_rd, ofifo_rd, inst_w, acc,
+  l0_in, ofifo_valid, ofifo_out, sfp_in, sfp_out
 );
-    // submodules
-    sram_ctrl sram_ctrl_inst(
-    );
+  parameter bw = 4;
+  parameter psum_bw = 16;
+  parameter col = 8;
+  parameter row = 8;
 
-    L0 L0_inst();
+  input clk;
+  input reset;
+  input l0_wr;
+  input l0_rd;
+  input ofifo_rd;
+  input [1:0] inst_w;
+  input acc;
+  input [row*bw-1:0] l0_in;
+  output ofifo_valid;
+  output [col*psum_bw-1:0] ofifo_out;
+  input [col*psum_bw-1:0] sfp_in;
+  output [col*psum_bw-1:0] sfp_out;
 
-    ofifo ofifo_inst();
+  wire [row*bw-1:0] l0_out;
+  wire l0_full, l0_ready, l0_valid;
+  wire [col*psum_bw-1:0] mac_out_s;
+  wire [col-1:0] mac_valid;
+  wire ofifo_full, ofifo_ready;
 
-    mac_array mac_array_inst();
+  L0 L0_inst(
+    .clk(clk),
+    .rst_n(~reset),
+    .in(l0_in),
+    .out(l0_out),
+    .rd(l0_rd),
+    .wr({col{l0_wr}}),
+    .o_full(l0_full),
+    .o_ready(l0_ready),
+    .o_valid(l0_valid)
+  );
 
-    // tile control
+  ofifo ofifo_inst(
+    .clk(clk),
+    .rst_n(~reset),
+    .in(mac_out_s),
+    .out(ofifo_out),
+    .rd(ofifo_rd),
+    .wr(mac_valid),
+    .o_full(ofifo_full),
+    .o_ready(ofifo_ready),
+    .o_valid(ofifo_valid)
+  );
 
-    always @(*)begin
+  mac_array mac_array_inst(
+    .clk(clk),
+    .reset(reset),
+    .in_w(l0_out),
+    .in_n({(col*psum_bw){1'b0}}),
+    .inst_w(inst_w),
+    .out_s(mac_out_s),
+    .valid(mac_valid)
+  );
 
-    end
-
-    always @(posedge clk or negedge rst_n)begin
-        if (!rst_n)begin
-
-        end else begin
-
-        end
-    end
-
+  sfp sfp_inst(
+    .clk(clk),
+    .reset(reset),
+    .acc(acc),
+    .in_data(sfp_in),
+    .out_data(sfp_out)
+  );
 endmodule
