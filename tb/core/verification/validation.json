@@ -1,0 +1,152 @@
+{
+  "date": "2026-11-26",
+  "simulator": "ModelSim Intel FPGA Starter Edition 2020.1",
+  "rtl_modified": false,
+  "original_data_modified": false,
+  "part2_testbench_modified": false,
+  "integer_layer_audit": {
+    "layers": 12,
+    "packed_word_mismatches": 0,
+    "fraction_bits": 12
+  },
+  "production_alpha_data_check": {
+    "status": "PASS_DATA_SHAPES_ONLY",
+    "layers": 12,
+    "hardware_verified": false
+  },
+  "actual_basic_part1": {
+    "status": "PASS_BASIC_ONLY",
+    "cycles": "2559",
+    "comparisons": "932",
+    "errors": "0",
+    "xmem_writes": "108",
+    "pe_load_cycles": "72",
+    "l0_load_cycles": "396",
+    "execute_cycles": "324",
+    "ofifo_transfers": "324",
+    "sfu_accumulations": "144",
+    "raw_writebacks": "0",
+    "relu_writebacks": "0",
+    "pmem_reads": "144",
+    "part1_completed": "0",
+    "dataset": "layer8",
+    "host_mapping_checks": "16"
+  },
+  "actual_full_part1": "FAIL_PART1: SFU_RAW_WRITEBACK (current RTL lacks writeback)",
+  "actual_alpha": "Integration driver needs completed start/done RTL and verified source list; no actual alpha hardware pass claimed.",
+  "regression_expected_outcomes_passed": 21,
+  "selftest_scope": "Four synthetic chained layers, actual integer reference-core arithmetic, NOT the team RTL.",
+  "regression_cases": [
+    {
+      "case": "part1_native_basic",
+      "expected_outcome_passed": true,
+      "scope": "actual RTL, incomplete Part 1"
+    },
+    {
+      "case": "part1_missing_writeback",
+      "expected_outcome_passed": true,
+      "scope": "actual RTL: expected missing hardware"
+    },
+    {
+      "case": "part1_native_contract",
+      "expected_outcome_passed": true,
+      "scope": "controller self-test only"
+    },
+    {
+      "case": "alpha_contract",
+      "expected_outcome_passed": true,
+      "scope": "controller self-test only, independent reference core"
+    },
+    {
+      "case": "alpha_data_shapes",
+      "expected_outcome_passed": true,
+      "scope": "file shape check only, no DUT"
+    },
+    {
+      "case": "alpha_missing_interface",
+      "expected_outcome_passed": true,
+      "scope": "expected missing start/done interface"
+    },
+    {
+      "case": "part1_legacy_basic",
+      "expected_outcome_passed": true,
+      "scope": "legacy compatibility, actual RTL"
+    },
+    {
+      "case": "part1_mapping_precision_fault",
+      "expected_outcome_passed": true,
+      "scope": "actual RTL, deliberately wrong host mapping"
+    },
+    {
+      "case": "part1_raw_source_fault",
+      "expected_outcome_passed": true,
+      "scope": "controller self-test fault"
+    },
+    {
+      "case": "part1_relu_source_fault",
+      "expected_outcome_passed": true,
+      "scope": "controller self-test fault"
+    },
+    {
+      "case": "alpha_input_tile_fault",
+      "expected_outcome_passed": true,
+      "scope": "controller self-test fault"
+    },
+    {
+      "case": "alpha_output_tile_fault",
+      "expected_outcome_passed": true,
+      "scope": "controller self-test fault"
+    },
+    {
+      "case": "alpha_mn_fault",
+      "expected_outcome_passed": true,
+      "scope": "controller self-test fault"
+    },
+    {
+      "case": "alpha_signed_m_fault",
+      "expected_outcome_passed": true,
+      "scope": "controller self-test fault"
+    },
+    {
+      "case": "alpha_round_fault",
+      "expected_outcome_passed": true,
+      "scope": "controller self-test fault"
+    },
+    {
+      "case": "alpha_pool_fault",
+      "expected_outcome_passed": true,
+      "scope": "controller self-test fault"
+    },
+    {
+      "case": "alpha_chain_fault",
+      "expected_outcome_passed": true,
+      "scope": "controller self-test fault"
+    },
+    {
+      "case": "alpha_timeout",
+      "expected_outcome_passed": true,
+      "scope": "controller self-test fault"
+    },
+    {
+      "case": "alpha_done_unknown",
+      "expected_outcome_passed": true,
+      "scope": "controller self-test fault"
+    },
+    {
+      "case": "alpha_bad_golden",
+      "expected_outcome_passed": true,
+      "scope": "controller self-test bad reference"
+    },
+    {
+      "case": "alpha_short_weights",
+      "expected_outcome_passed": true,
+      "scope": "strict parser fault"
+    }
+  ],
+  "compile_errors": 0,
+  "compile_warnings": 0,
+  "testbench_sha256": {
+    "core_tb_v2.tb": "e0d7f87878091b30b4c3a766b449fa47780e68f18f59b896acc517c6c307a179",
+    "core_alpha.tb": "95b84fb9893326b5140a8b4b3b731bb29829d4cf0731bf4c31901eaeab845860"
+  }
+}
