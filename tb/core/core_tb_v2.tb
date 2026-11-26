@@ -1,0 +1,469 @@
+// Based on the course/template testbench on the team's basic branch.
+// Compile as SystemVerilog (ModelSim: vlog -sv; Icarus: iverilog -g2012).
+// Part 1 controller, including raw-SFU and ReLU SRAM writeback/readback.
+// PROPOSED RTL CONTRACT (not implemented by this testbench): inst[5:4]
+// selects psum SRAM write data: 00 OFIFO, 01 raw SFU sum, 10 SFU ReLU.
+// The basic RTL ignores these bits and therefore FAILS full verification.
+// +BASIC_ONLY explicitly runs the previous, incomplete basic-path checks.
+`timescale 1ns/1ps
+
+module core_tb;
+  parameter integer bw = 4, psum_bw = 16, col = 8, row = 8;
+  parameter integer len_kij = 9, len_onij = 16, len_nij = 36;
+  parameter integer FIFO_TIMEOUT_CYCLES = 100, MAX_CYCLES = 20000;
+  parameter integer MAX_DIAGNOSTICS = 12;
+  parameter integer ARRAY_DRAIN_CYCLES = row + col + 9;
+  parameter [1:0] PMEM_FROM_OFIFO = 2'b00;
+  parameter [1:0] PMEM_FROM_SFU_RAW = 2'b01;
+  parameter [1:0] PMEM_FROM_SFU_RELU = 2'b10;
+  localparam integer XW = bw * row, PW = psum_bw * col;
+  localparam integer PARTIAL_WORDS = len_kij * len_nij;
+  localparam integer RAW_BASE = PARTIAL_WORDS;
+  localparam integer RELU_BASE = RAW_BASE + len_onij;
+  localparam [33:0] IDLE = (34'd1 << 32) | (34'd1 << 31) |
+                             (34'd1 << 19) | (34'd1 << 18);
+
+  reg clk = 0, reset = 1;
+  reg [33:0] inst_q = IDLE;
+  reg [XW-1:0] D_xmem_q = 0;
+  wire ofifo_valid;
+  wire [PW-1:0] sfp_out;
+  reg [PW-1:0] file_words [0:2047];
+  reg [XW-1:0] activation [0:len_nij-1];
+  reg [XW-1:0] weight [0:len_kij*col-1];
+  reg [PW-1:0] golden [0:len_onij-1];
+  reg [PW-1:0] partial_reference [0:PARTIAL_WORDS-1];
+  reg [PW-1:0] raw_reference [0:len_onij-1];
+  reg [PW-1:0] relu_reference [0:len_onij-1];
+  reg [PW-1:0] raw_golden [0:len_onij-1];
+  integer accumulation_address [0:len_onij*len_kij-1];
+  string data_dir, output_dir, input_path, golden_path, address_path, weight_prefix, vcd_path;
+  string weights_path, raw_golden_path;
+  bit basic_only = 0, have_raw_golden = 0, contract_selftest = 0;
+  integer cycle_count = 0, errors = 0, comparisons = 0;
+  integer completed = 0; // Completion of the explicitly selected run mode.
+  integer part1_completed = 0; // Never asserted by +BASIC_ONLY.
+  integer kernel, pixel, lane, entry, address, ignored;
+  integer actual_fd, partial_fd, raw_fd, summary_fd, raw_sum, start_cycle;
+  integer kernel_load_cycles = 0, execution_cycles = 0, ofifo_transfers = 0;
+  integer sfp_accumulations = 0, xmem_writes = 0;
+  integer raw_writebacks = 0, relu_writebacks = 0, pmem_reads = 0;
+  integer l0_load_cycles = 0;
+  reg [33:0] command;
+  reg [PW-1:0] observed, expected;
+
+  core #(.bw(bw), .psum_bw(psum_bw), .col(col), .row(row)) core_instance (
+    .clk(clk), .reset(reset), .inst(inst_q), .D_xmem(D_xmem_q),
+    .ofifo_valid(ofifo_valid), .sfp_out(sfp_out)
+  );
+  always #5 clk = ~clk;
+
+  // Count accepted commands at the DUT edge. Drive on falling edges and sample
+  // task results after nonblocking updates; no testbench-to-DUT pipeline race.
+  always @(posedge clk) begin
+    cycle_count = cycle_count + 1;
+    if (cycle_count >= MAX_CYCLES) $fatal(1, "WATCHDOG: exceeded %0d cycles", MAX_CYCLES);
+    if (!reset) begin
+      if ((^inst_q) === 1'bx) $fatal(1, "CONTROL_X: unknown instruction bit");
+      if (basic_only && inst_q[5:4] !== PMEM_FROM_OFIFO)
+        $fatal(1, "CONTROL: basic-only mode cannot request SFU writeback");
+      if (inst_q[5:4] != PMEM_FROM_OFIFO && inst_q[5:4] != PMEM_FROM_SFU_RAW &&
+          inst_q[5:4] != PMEM_FROM_SFU_RELU) $fatal(1, "CONTROL: reserved psum write source");
+      if (inst_q[1] && inst_q[0]) $fatal(1, "CONTROL: load and execute overlap");
+      if (!inst_q[19] && !inst_q[18]) xmem_writes = xmem_writes + 1;
+      if (inst_q[0]) kernel_load_cycles = kernel_load_cycles + 1;
+      if (inst_q[1]) execution_cycles = execution_cycles + 1;
+      if (inst_q[33]) sfp_accumulations = sfp_accumulations + 1;
+      if (inst_q[2]) l0_load_cycles = l0_load_cycles + 1;
+      if (!inst_q[32] && inst_q[31]) pmem_reads = pmem_reads + 1;
+      if (!inst_q[32] && !inst_q[31]) begin
+        if (inst_q[33]) $fatal(1, "CONTROL: SRAM write overlaps SFU accumulation");
+        case (inst_q[5:4])
+          PMEM_FROM_OFIFO: begin
+            if (!inst_q[6] || inst_q[30:20] >= PARTIAL_WORDS)
+              $fatal(1, "CONTROL: partial write requires OFIFO pop and partial address");
+          end
+          PMEM_FROM_SFU_RAW: begin
+            if (inst_q[6] || inst_q[30:20] < RAW_BASE || inst_q[30:20] >= RELU_BASE)
+              $fatal(1, "CONTROL: invalid raw SFU writeback");
+            raw_writebacks = raw_writebacks + 1;
+          end
+          PMEM_FROM_SFU_RELU: begin
+            if (inst_q[6] || inst_q[30:20] < RELU_BASE || inst_q[30:20] >= RELU_BASE+len_onij)
+              $fatal(1, "CONTROL: invalid ReLU writeback");
+            relu_writebacks = relu_writebacks + 1;
+          end
+        endcase
+      end
+      if (inst_q[6]) begin
+        if (ofifo_valid !== 1'b1) $fatal(1, "OFIFO_UNDERFLOW: read without known valid");
+        ofifo_transfers = ofifo_transfers + 1;
+      end
+    end
+  end
+
+  // Read-only observations of basic RTL: never force signals or seed memories.
+  genvar g;
+  generate
+    for (g = 0; g < row; g = g + 1) begin : monitor_lane
+      always @(posedge clk) if (!reset) begin
+        if (core_instance.corelet_inst.L0_inst.wr[g] &&
+            core_instance.corelet_inst.L0_inst.full[g] !== 1'b0)
+          $fatal(1, "L0_OVERFLOW_OR_X: lane %0d", g);
+        if (core_instance.corelet_inst.L0_inst.rd_en[g] &&
+            core_instance.corelet_inst.L0_inst.empty[g] !== 1'b0)
+          $fatal(1, "L0_UNDERFLOW_OR_X: lane %0d", g);
+        if (core_instance.corelet_inst.ofifo_inst.wr[g] &&
+            core_instance.corelet_inst.ofifo_inst.full[g] !== 1'b0)
+          $fatal(1, "OFIFO_OVERFLOW_OR_X: lane %0d", g);
+      end
+    end
+  endgenerate
+
+  task automatic drive_cycle(input [33:0] instruction, input [XW-1:0] data);
+    begin
+      @(negedge clk);
+      inst_q = instruction; D_xmem_q = data;
+      @(posedge clk); #1;
+    end
+  endtask
+
+  task automatic idle_cycles(input integer count);
+    integer n;
+    begin
+      for (n = 0; n < count; n = n + 1) drive_cycle(IDLE, 0);
+    end
+  endtask
+
+  task automatic reset_core;
+    begin
+      @(negedge clk);
+      inst_q = IDLE; D_xmem_q = 0; reset = 1;
+      repeat (4) @(posedge clk);
+      @(negedge clk); reset = 0;
+      idle_cycles(2);
+    end
+  endtask
+
+  // One packed binary word per line. Accept blank lines and # / // comments.
+  // Reject missing, short, extra, malformed, or X/Z-containing input files.
+  task automatic read_binary_file(input string path, input integer bits, input integer count);
+    integer fd, result, lines, words, tokens, b;
+    reg [8*4096-1:0] text_line;
+    string token, trailing;
+    begin
+      if (bits < 1 || bits > PW || count < 1 || count > 2048) $fatal(1, "FILE_DIMENSIONS: %s", path);
+      fd = $fopen(path, "r");
+      if (!fd) $fatal(1, "FILE_OPEN: cannot open %s", path);
+      words = 0; lines = 0;
+      while (!$feof(fd)) begin
+        text_line = 0; token = ""; trailing = "";
+        result = $fgets(text_line, fd); lines = lines + 1;
+        if (result == 0 && !$feof(fd)) $fatal(1, "FILE_READ: failed while reading %s", path);
+        if (result != 0) begin
+          tokens = $sscanf(text_line, "%s %s", token, trailing);
+          if (tokens > 0 && token.len() > 0 && token[0] != 8'h23 &&
+              !(token.len() > 1 && token[0] == 8'h2f && token[1] == 8'h2f)) begin
+            if (token.len() != bits)
+              $fatal(1, "FILE_WIDTH: %s:%0d expected %0d bits, found %0d", path, lines, bits, token.len());
+            if (tokens > 1 && trailing[0] != 8'h23 &&
+                !(trailing.len() > 1 && trailing[0] == 8'h2f && trailing[1] == 8'h2f))
+              $fatal(1, "FILE_FORMAT: %s:%0d requires one packed word per line", path, lines);
+            if (words >= count) $fatal(1, "FILE_LONG: %s expected %0d words", path, count);
+            file_words[words] = 0;
+            for (b = 0; b < bits; b = b + 1) begin
+              if (token[b] != 8'h30 && token[b] != 8'h31)
+                $fatal(1, "FILE_DIGIT: %s:%0d contains a non-binary or unknown digit", path, lines);
+              file_words[words][bits-1-b] = (token[b] == 8'h31);
+            end
+            words = words + 1;
+          end
+        end
+      end
+      $fclose(fd);
+      if (words != count) $fatal(1, "FILE_SHORT: %s expected %0d words, found %0d", path, count, words);
+      $display("READ %s: %0d words x %0d bits", path, count, bits);
+    end
+  endtask
+
+  task automatic check_word(input string label, input integer index,
+                            input [PW-1:0] actual, input [PW-1:0] reference);
+    begin
+      comparisons = comparisons + 1;
+      if (actual !== reference) begin
+        errors = errors + 1;
+        if (errors <= MAX_DIAGNOSTICS)
+          $display("MISMATCH %s[%0d]: expected=%h actual=%h", label, index, reference, actual);
+      end
+    end
+  endtask
+
+  task automatic write_xmem(input integer at, input [XW-1:0] data);
+    reg [33:0] instruction;
+    begin
+      if (at < 0 || at >= 2048) $fatal(1, "XMEM_ADDRESS: %0d", at);
+      instruction = IDLE; instruction[19:18] = 2'b00; instruction[17:7] = at[10:0];
+      drive_cycle(instruction, data);
+      check_word("xmem", at, {{(PW-XW){1'b0}}, core_instance.xmem_inst.memory[at]},
+                            {{(PW-XW){1'b0}}, data});
+    end
+  endtask
+
+  task automatic xmem_to_l0(input integer at);
+    reg [33:0] instruction;
+    begin
+      instruction = IDLE; instruction[19] = 0; instruction[17:7] = at[10:0];
+      drive_cycle(instruction, 0); // synchronous SRAM read, then Q settles
+      instruction = IDLE; instruction[2] = 1;
+      drive_cycle(instruction, 0); // write that held Q into L0 once
+    end
+  endtask
+
+  task automatic wait_for_ofifo;
+    integer stalled;
+    begin
+      stalled = 0;
+      while (ofifo_valid !== 1'b1) begin
+        if (ofifo_valid !== 1'b0) $fatal(1, "OFIFO_VALID_X: unknown valid signal");
+        if (stalled >= FIFO_TIMEOUT_CYCLES)
+          $fatal(1, "OFIFO_TIMEOUT: kernel %0d pixel %0d after %0d cycles", kernel, pixel, stalled);
+        idle_cycles(1); stalled = stalled + 1;
+      end
+    end
+  endtask
+
+  // Every write below is requested at core.v's instruction port. No memory
+  // backdoor writes or force statements implement missing RTL on its behalf.
+  task automatic write_sfu_to_pmem(input integer at, input [1:0] source);
+    reg [33:0] instruction;
+    begin
+      if (at < RAW_BASE || at >= RELU_BASE+len_onij)
+        $fatal(1, "WRITEBACK_ADDRESS: %0d", at);
+      instruction=IDLE; instruction[32:31]=2'b00;
+      instruction[30:20]=at[10:0]; instruction[5:4]=source;
+      drive_cycle(instruction, 0);
+    end
+  endtask
+
+  task automatic read_pmem(input integer at, output [PW-1:0] data);
+    reg [33:0] instruction;
+    begin
+      if (at < 0 || at >= 2048) $fatal(1, "PMEM_ADDRESS: %0d", at);
+      instruction=IDLE; instruction[32]=0; instruction[30:20]=at[10:0];
+      drive_cycle(instruction, 0);
+      data=core_instance.pmem_Q; // Actual SRAM read port, after address capture.
+    end
+  endtask
+
+  task automatic write_summary(input string status);
+    begin
+      $fdisplay(summary_fd, "status,cycles,comparisons,errors,xmem_writes,pe_load_cycles,l0_load_cycles,execute_cycles,ofifo_transfers,sfu_accumulations,raw_writebacks,relu_writebacks,pmem_reads,part1_completed");
+      $fdisplay(summary_fd, "%s,%0d,%0d,%0d,%0d,%0d,%0d,%0d,%0d,%0d,%0d,%0d,%0d,%0d", status,
+        cycle_count-start_cycle, comparisons, errors, xmem_writes, kernel_load_cycles,
+        l0_load_cycles, execution_cycles, ofifo_transfers, sfp_accumulations,
+        raw_writebacks, relu_writebacks, pmem_reads, part1_completed);
+      $fflush(summary_fd);
+    end
+  endtask
+
+  initial begin
+    if (bw != 4 || psum_bw != 16 || col != 8 || row != 8)
+      $fatal(1, "UNSUPPORTED_SHAPE: basic RTL has fixed SRAM widths and unpropagated child parameters");
+    if (len_kij < 1 || len_onij < 1 || len_nij < 1 || len_nij > 64 ||
+        len_kij*col > 1024 || RELU_BASE+len_onij > 2048 || len_onij*len_kij > 2048)
+      $fatal(1, "UNSUPPORTED_SIZE: respect 64-word FIFOs and 2048-word SRAMs");
+    if (FIFO_TIMEOUT_CYCLES < 1 || MAX_CYCLES < 1 || ARRAY_DRAIN_CYCLES < row+col || MAX_DIAGNOSTICS < 1)
+      $fatal(1, "INVALID_PARAMETERS: timeout/drain/diagnostic limits");
+    if (PMEM_FROM_OFIFO != 2'b00 || PMEM_FROM_SFU_RAW == PMEM_FROM_OFIFO ||
+        PMEM_FROM_SFU_RELU == PMEM_FROM_OFIFO || PMEM_FROM_SFU_RAW == PMEM_FROM_SFU_RELU)
+      $fatal(1, "INVALID_WRITEBACK_ENCODING: distinct sources required, OFIFO must be 00");
+    basic_only=$test$plusargs("BASIC_ONLY");
+    contract_selftest=$test$plusargs("TB_SELF_TEST");
+    if (basic_only && $test$plusargs("REQUIRE_SFU_WRITEBACK"))
+      $fatal(1, "INVALID_MODE: BASIC_ONLY conflicts with REQUIRE_SFU_WRITEBACK");
+    $display("RUN MODE: %s", basic_only ? "BASIC_ONLY (incomplete Part 1)" : "FULL_PART1 (all seven stages)");
+    $display("PMEM MAP: partials=0..%0d raw=%0d..%0d ReLU=%0d..%0d",
+      PARTIAL_WORDS-1, RAW_BASE, RELU_BASE-1, RELU_BASE, RELU_BASE+len_onij-1);
+    data_dir = "tb/core/data"; output_dir = ".";
+    ignored = $value$plusargs("DATA_DIR=%s", data_dir);
+    ignored = $value$plusargs("OUTPUT_DIR=%s", output_dir);
+    input_path = $sformatf("%s/activation_tile0.txt", data_dir);
+    golden_path = $sformatf("%s/out.txt", data_dir);
+    address_path = $sformatf("%s/acc_address.txt", data_dir);
+    weight_prefix = $sformatf("%s/weight_itile0_otile0_kij", data_dir);
+    ignored = $value$plusargs("INPUT=%s", input_path);
+    ignored = $value$plusargs("GOLDEN=%s", golden_path);
+    ignored = $value$plusargs("ACC_ADDR=%s", address_path);
+    ignored = $value$plusargs("WEIGHT_PREFIX=%s", weight_prefix);
+    if ($value$plusargs("VCD=%s", vcd_path)) begin $dumpfile(vcd_path); $dumpvars(0, core_tb); end
+
+    read_binary_file(input_path, XW, len_nij);
+    for (pixel=0; pixel<len_nij; pixel=pixel+1) activation[pixel] = file_words[pixel][XW-1:0];
+    if ($value$plusargs("WEIGHTS=%s", weights_path)) begin
+      read_binary_file(weights_path, XW, len_kij*col);
+      for (entry=0; entry<len_kij*col; entry=entry+1) weight[entry]=file_words[entry][XW-1:0];
+    end else begin
+      for (kernel=0; kernel<len_kij; kernel=kernel+1) begin
+        read_binary_file($sformatf("%s%0d.txt", weight_prefix, kernel), XW, col);
+        for (entry=0; entry<col; entry=entry+1) weight[kernel*col+entry] = file_words[entry][XW-1:0];
+      end
+    end
+    read_binary_file(golden_path, PW, len_onij);
+    for (pixel=0; pixel<len_onij; pixel=pixel+1) golden[pixel] = file_words[pixel];
+    have_raw_golden=$value$plusargs("RAW_GOLDEN=%s", raw_golden_path);
+    if (have_raw_golden) begin
+      read_binary_file(raw_golden_path, PW, len_onij);
+      for (pixel=0; pixel<len_onij; pixel=pixel+1) raw_golden[pixel]=file_words[pixel];
+    end
+    read_binary_file(address_path, 11, len_onij*len_kij);
+    for (entry=0; entry<len_onij*len_kij; entry=entry+1) begin
+      accumulation_address[entry] = int'(file_words[entry][10:0]);
+      if (accumulation_address[entry] >= PARTIAL_WORDS)
+        $fatal(1, "ACC_ADDRESS: word %0d selects unwritten psum address %0d", entry, accumulation_address[entry]);
+    end
+
+    // Independent full-precision reference; never substituted for DUT data.
+    for (kernel=0; kernel<len_kij; kernel=kernel+1)
+      for (pixel=0; pixel<len_nij; pixel=pixel+1)
+        for (lane=0; lane<col; lane=lane+1) begin : reference_lane
+          integer c, a, w, sum;
+          sum = 0;
+          for (c=0; c<row; c=c+1) begin
+            a = int'({1'b0, activation[pixel][c*bw +: bw]});
+            w = int'($signed(weight[kernel*col+lane][c*bw +: bw]));
+            sum = sum + a*w;
+          end
+          if (sum < -32768 || sum > 32767) $fatal(1, "REFERENCE_OVERFLOW: partial %0d", sum);
+          partial_reference[kernel*len_nij+pixel][lane*psum_bw +: psum_bw] = sum[psum_bw-1:0];
+        end
+    actual_fd = $fopen($sformatf("%s/actual_psum.txt", output_dir), "w");
+    partial_fd = $fopen($sformatf("%s/actual_partial.txt", output_dir), "w");
+    raw_fd = $fopen($sformatf("%s/actual_raw.txt", output_dir), "w");
+    summary_fd = $fopen($sformatf("%s/summary.csv", output_dir), "w");
+    if (!actual_fd || !partial_fd || !raw_fd || !summary_fd) $fatal(1, "OUTPUT_OPEN: OUTPUT_DIR must exist and be writable");
+
+    reset_core(); start_cycle = cycle_count;
+    $display("STAGE 1: activation host/DRAM -> xmem");
+    for (pixel=0; pixel<len_nij; pixel=pixel+1) write_xmem(pixel, activation[pixel]);
+    idle_cycles(1);
+    for (kernel=0; kernel<len_kij; kernel=kernel+1) begin
+      reset_core(); // resets PEs and FIFOs; SRAMs retain data
+      $display("STAGES 1/2 KERNEL %0d: weights -> xmem -> L0 -> PE registers", kernel);
+      for (entry=0; entry<col; entry=entry+1) write_xmem(1024+entry, weight[kernel*col+entry]);
+      for (entry=0; entry<col; entry=entry+1) xmem_to_l0(1024+entry);
+      command=IDLE; command[3]=1; command[0]=1;
+      for (entry=0; entry<col; entry=entry+1) drive_cycle(command, 0);
+      idle_cycles(ARRAY_DRAIN_CYCLES);
+      $display("STAGES 3/4 KERNEL %0d: activations -> L0; execute", kernel);
+      for (pixel=0; pixel<len_nij; pixel=pixel+1) xmem_to_l0(pixel);
+      command=IDLE; command[3]=1; command[1]=1;
+      for (pixel=0; pixel<len_nij; pixel=pixel+1) drive_cycle(command, 0);
+      idle_cycles(ARRAY_DRAIN_CYCLES);
+      $display("STAGE 5 KERNEL %0d: valid-gated OFIFO -> psum SRAM", kernel);
+      for (pixel=0; pixel<len_nij; pixel=pixel+1) begin
+        wait_for_ofifo(); address = kernel*len_nij+pixel;
+        observed = core_instance.pmem_D; // stable FWFT data before pop
+        check_word("OFIFO partial", address, observed, partial_reference[address]);
+        command=IDLE; command[6]=1; command[32:31]=2'b00; command[30:20]=address[10:0];
+        drive_cycle(command, 0); // pop and SRAM write on the same edge
+        check_word("stored partial", address, core_instance.pmem_inst.memory[address], observed);
+        $fdisplay(partial_fd, "%0128b", observed);
+      end
+      idle_cycles(1);
+      if (ofifo_valid !== 1'b0) $fatal(1, "OFIFO_EXTRA: unexpected word after kernel %0d", kernel);
+    end
+
+    $display("STAGES 6/7: SFU accumulation, raw SRAM writeback, ReLU SRAM writeback");
+    for (pixel=0; pixel<len_onij; pixel=pixel+1) begin
+      reset_core();
+      for (entry=0; entry<len_kij; entry=entry+1) begin
+        address = accumulation_address[pixel*len_kij+entry];
+        command=IDLE; command[32]=0; command[30:20]=address[10:0];
+        drive_cycle(command, 0); // read SRAM, then consume settled Q
+        command=IDLE; command[33]=1;
+        drive_cycle(command, 0);
+      end
+      idle_cycles(1); expected=0; raw_reference[pixel]=0;
+      for (lane=0; lane<col; lane=lane+1) begin
+        raw_sum=0;
+        for (entry=0; entry<len_kij; entry=entry+1) begin
+          raw_sum = raw_sum + int'($signed(partial_reference[accumulation_address[pixel*len_kij+entry]][lane*psum_bw +: psum_bw]));
+          if (raw_sum < -32768 || raw_sum > 32767) $fatal(1, "REFERENCE_OVERFLOW: intermediate accumulated sum %0d", raw_sum);
+        end
+        raw_reference[pixel][lane*psum_bw +: psum_bw]=raw_sum[psum_bw-1:0];
+        comparisons=comparisons+1;
+        if (int'($signed(core_instance.corelet_inst.sfp_inst.psum_q[lane])) !== raw_sum) begin
+          errors=errors+1;
+          if (errors <= MAX_DIAGNOSTICS)
+            $display("MISMATCH raw sum pixel=%0d lane=%0d expected=%0d actual=%0d", pixel, lane,
+                     raw_sum, $signed(core_instance.corelet_inst.sfp_inst.psum_q[lane]));
+        end
+        if (raw_sum > 0) expected[lane*psum_bw +: psum_bw]=raw_sum[psum_bw-1:0];
+      end
+      relu_reference[pixel]=expected;
+      check_word("ReLU reference", pixel, sfp_out, expected);
+      if (basic_only) begin
+        check_word("golden SFU output (basic only)", pixel, sfp_out, golden[pixel]);
+        $fdisplay(actual_fd, "%0128b", sfp_out);
+      end else begin
+        $display("STAGE 6 pixel=%0d: raw SFU -> SRAM[%0d] -> readback", pixel, RAW_BASE+pixel);
+        write_sfu_to_pmem(RAW_BASE+pixel, PMEM_FROM_SFU_RAW);
+        read_pmem(RAW_BASE+pixel, observed);
+        check_word("raw SFU SRAM writeback", pixel, observed, raw_reference[pixel]);
+        if (observed !== raw_reference[pixel]) begin
+          write_summary("FAIL_PART1");
+          $fatal(1, "SFU_RAW_WRITEBACK: RTL must implement inst[5:4] source selection; SRAM readback does not match raw SFU sum");
+        end
+        $display("STAGE 7 pixel=%0d: SFU ReLU -> SRAM[%0d] -> readback", pixel, RELU_BASE+pixel);
+        write_sfu_to_pmem(RELU_BASE+pixel, PMEM_FROM_SFU_RELU);
+        read_pmem(RELU_BASE+pixel, observed);
+        check_word("ReLU SRAM writeback", pixel, observed, expected);
+        if (observed !== expected) begin
+          write_summary("FAIL_PART1");
+          $fatal(1, "SFU_RELU_WRITEBACK: SRAM readback does not match SFU ReLU result");
+        end
+      end
+    end
+    if (!basic_only) begin
+      // All SFU resets are complete. Read every resident result again so a
+      // transient bus value or overwritten address cannot masquerade as storage.
+      idle_cycles(1);
+      for (pixel=0; pixel<len_onij; pixel=pixel+1) begin
+        read_pmem(RAW_BASE+pixel, observed);
+        check_word("resident raw SRAM", pixel, observed, raw_reference[pixel]);
+        if (have_raw_golden) check_word("raw golden file", pixel, observed, raw_golden[pixel]);
+        $fdisplay(raw_fd, "%0128b", observed);
+        read_pmem(RELU_BASE+pixel, observed);
+        check_word("resident ReLU SRAM", pixel, observed, relu_reference[pixel]);
+        check_word("golden SRAM output", pixel, observed, golden[pixel]);
+        $fdisplay(actual_fd, "%0128b", observed);
+      end
+    end
+    if (xmem_writes != len_nij+len_kij*col || kernel_load_cycles != len_kij*col ||
+        execution_cycles != PARTIAL_WORDS || ofifo_transfers != PARTIAL_WORDS ||
+        sfp_accumulations != len_onij*len_kij || l0_load_cycles != len_kij*(col+len_nij) ||
+        raw_writebacks != (basic_only ? 0 : len_onij) ||
+        relu_writebacks != (basic_only ? 0 : len_onij) ||
+        pmem_reads != len_onij*len_kij+(basic_only ? 0 : 4*len_onij))
+      $fatal(1, "STAGE_COUNTS: a required transfer was skipped or repeated");
+    if (errors) begin
+      write_summary(basic_only ? "FAIL_BASIC" : "FAIL_PART1");
+      $fatal(1, "VERIFICATION_FAILED: %0d mismatches in %0d comparisons", errors, comparisons);
+    end
+    // A regression harness may exercise the proposed interface, but must never
+    // certify the team's hardware as complete.
+    part1_completed = !basic_only && !contract_selftest;
+    write_summary(basic_only ? "PASS_BASIC_ONLY" : (contract_selftest ? "PASS_TB_CONTRACT" : "PASS_PART1"));
+    $fclose(actual_fd); $fclose(partial_fd); $fclose(raw_fd); $fclose(summary_fd);
+    if (basic_only)
+      $display("PASS_BASIC_ONLY: %0d comparisons; writeback stages NOT verified", comparisons);
+    else if (contract_selftest)
+      $display("PASS_TB_CONTRACT: %0d comparisons; %0d raw and %0d ReLU writes; controller self-test only, NOT RTL verification", comparisons, raw_writebacks, relu_writebacks);
+    else
+      $display("PASS_PART1: %0d comparisons; %0d raw and %0d ReLU SRAM writebacks; all seven stages verified", comparisons, raw_writebacks, relu_writebacks);
+    $display("CYCLES: %0d; OFIFO transfers: %0d; SFU accumulations: %0d", cycle_count-start_cycle, ofifo_transfers, sfp_accumulations);
+    $display("SCOPE: supplied stimulus only; training accuracy, prehook equivalence, FPGA mapping and Part 2 are separate deliverables.");
+    completed = 1;
+    $finish;
+  end
+endmodule
