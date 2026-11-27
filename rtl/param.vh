@@ -3,7 +3,8 @@
 // =========== //
 
 `ifdef COMPRESSED
-    `include "param_compressed.vh"
+    localparam max_channels = 64;
+    localparam max_psums = 32 * 32 * 40;
 `else
     localparam max_channels = 512;
     localparam max_psums = 65536;

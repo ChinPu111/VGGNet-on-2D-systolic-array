@@ -1,4 +1,3 @@
-`define TBC 0
 module corelet(clk, rst_n, start, done, cfg_i_ch, cfg_o_ch, cfg_size, cfg_pool_en,
     i_act_rdata, o_act_wdata, o_act_addr, o_act_cen_n, o_act_wen_n,
     i_w_rdata, o_w_wdata, o_w_addr, o_w_cen_n, o_w_wen_n,
