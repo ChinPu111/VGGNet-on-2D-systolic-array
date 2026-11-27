@@ -49,35 +49,80 @@ module corelet(clk, rst_n, start, done, cfg_i_ch, cfg_o_ch, cfg_size, cfg_pool_e
     output [mn_addr_bw-1:0] o_mn_addr;
     output reg o_mn_cen_n, o_mn_wen_n;
 
-// reg and wires
-    // state
-    localparam S_IDLE=0, S_KNL=1, S_EVAL=2, S_SFU=3;
-    reg [1:0] state, state_nxt;
-
-    // config
-    reg [2:0] i_ch, i_ch_nxt, o_ch, o_ch_nxt;
-    reg [10:0] size, size_nxt;
-    reg pool_en, pool_en_nxt;
-
     function [9:0] decode_channels;
         input [2:0] code;
         case (code)
             3'd0: decode_channels = 10'd8;
             3'd1: decode_channels = 10'd64;
+`ifdef COMPRESSED
+            3'd2: decode_channels = 10'd24;
+            3'd3: decode_channels = 10'd40;
+            3'd4: decode_channels = 10'd48;
+`else
             3'd2: decode_channels = 10'd128;
             3'd3: decode_channels = 10'd256;
             3'd4: decode_channels = 10'd512;
+`endif
             default: decode_channels = 10'd0;
         endcase
     endfunction
 
+    function [2:0] width_shift;
+        input [cfg_size_bw-1:0] size;
+        case (size)
+            11'd1024: width_shift = 5;  // 32 x 32
+            11'd256:  width_shift = 4;  // 16 x 16
+            11'd64:   width_shift = 3;  //  8 x 8
+            11'd16:   width_shift = 2;  //  4 x 4
+            11'd4:    width_shift = 1;  //  2 x 2
+            default:  width_shift = 0;
+        endcase
+    endfunction
+
+    // state
+    localparam S_IDLE=0, S_KNL=1, S_EVAL=2, S_SFU=3;
+    reg [1:0] state, state_nxt;
+    
+    // config
+    reg [2:0] i_ch, i_ch_nxt, o_ch, o_ch_nxt;
+    reg [10:0] size, size_nxt;
+    reg pool_en, pool_en_nxt;
+
     // tile control
-    reg [$clog2(512/row)-1:0] ti, ti_nxt; 
-    reg [$clog2(512/col)-1:0] to, to_nxt; // maximum o_ch / col
+    reg [$clog2(max_channels/row)-1:0] ti, ti_nxt; 
+    reg [$clog2(max_channels/col)-1:0] to, to_nxt; // maximum o_ch / col
     reg [3:0] k, k_nxt;
-    wire [$clog2(512/col+1)-1:0] out_tiles = decode_channels(o_ch) / col;
-    wire [$clog2(512/row+1)-1:0] in_tiles = decode_channels(i_ch) / row;
+    wire [$clog2(max_channels/col+1)-1:0] out_tiles = decode_channels(o_ch) / col;
+    wire [$clog2(max_channels/row+1)-1:0] in_tiles = decode_channels(i_ch) / row;
     wire last_tile = (k  == 4'd8) && (to == out_tiles - 1'b1) && (ti == in_tiles  - 1'b1);
+
+    // wb_ctrl
+    reg wb_wen_n;
+    reg [psum_addr_bw-1:0] writeback_addr;
+    
+    wire target_mem = ti[0] ^ (k[0] & in_tiles[0]);
+    wire first_pass = (k == 0) && (ti == 0) ;
+    
+    wire [psum_addr_bw-1:0] wb_a_addr, wb_b_addr;
+    wire wb_a_cen_n, wb_a_wen_n;
+    wire wb_b_cen_n, wb_b_wen_n;
+
+    // l0
+    reg l0_rd;
+    reg [col-1:0] l0_wr;
+    reg [row*bw-1:0] l0_in;
+    wire [row*bw-1:0] l0_data;
+    wire l0_ready, l0_full;
+
+    // mac_array
+    reg [1:0] mac_inst;
+    wire [psum_line_bw-1:0] mac_psums;
+    wire [col-1:0] mac_valid;
+    wire weight_reset = (state != S_KNL) && (state_nxt == S_KNL);
+
+    // ofifo
+    wire [psum_line_bw-1:0] ofifo_data;
+    wire ofifo_rd;
 
     // S_KNL
     localparam W_READ_END       = col - 1; // W_READ_START = 0
@@ -104,63 +149,85 @@ module corelet(clk, rst_n, start, done, cfg_i_ch, cfg_o_ch, cfg_size, cfg_pool_e
 
     reg [EVAL_CYC_BW - 1 : 0] eval_cycle, eval_cycle_nxt;
     wire eval_done = (eval_cycle == EVAL_LAST);
-
-    // activation addressing
-    function [2:0] width_shift;
-        input [cfg_size_bw-1:0] size;
-        case (size)
-            11'd1024: width_shift = 5;  // 32 x 32
-            11'd256:  width_shift = 4;  // 16 x 16
-            11'd64:   width_shift = 3;  //  8 x 8
-            11'd16:   width_shift = 2;  //  4 x 4
-            11'd4:    width_shift = 1;  //  2 x 2
-            default:  width_shift = 0;
-        endcase
-    endfunction
+    
     wire [(cfg_size_bw-1)/2:0] width = 1'b1 <<< width_shift(size); 
+    // output pixel
     wire signed [(cfg_size_bw-1)/2:0] out_y = eval_cycle >> width_shift(size); // = eval_cycle / width
     wire signed [(cfg_size_bw-1)/2:0] out_x = eval_cycle % width;
-    wire signed [(cfg_size_bw-1)/2:0] in_y = $signed(out_y) + $signed(k/3) - $signed(pad);
-    wire signed [(cfg_size_bw-1)/2:0] in_x = $signed(out_x) + $signed(k%3) - $signed(pad);
+    // input pixel
+    wire signed [(cfg_size_bw-1)/2:0] in_y = $signed(out_y) + $signed(k/3) - $signed(pad); // y + v - p
+    wire signed [(cfg_size_bw-1)/2:0] in_x = $signed(out_x) + $signed(k%3) - $signed(pad); // x + u - p
     wire inbound = (in_x >= 0 && in_x <= width-1) && (in_y>=0 && in_y<=width-1);
     reg inbound_q;
-    assign o_act_addr = (inbound) ? (ti*size + (in_y*width + in_x)) : 0;
+    wire [act_addr_bw-1:0] eval_act_addr = inbound ? ti * size + in_y * width + in_x : 0;
 
     // S_SFU
-    wire sfu_done = `TBC;
+    reg sfu_rd, sfu_wr;
+    reg [cfg_size_bw:0] sfu_cycle, sfu_cycle_nxt; // 0 ~ size
+    wire [psum_line_bw-1:0] psum = (target_mem == MEM_B) ? i_b_rdata : i_a_rdata;
 
-    // wb_ctrl
-    reg [psum_addr_bw-1:0] writeback_addr;
-    reg wb_wen_n;
-    wire target_mem = ti[0] ^ (k[0] & in_tiles[0]);
-    wire first_pass = (k == 0) && (ti == 0) ;
+    assign o_mn_addr = to;
+    
+    // pooling
+    wire [cfg_size_bw-1:0] window_idx = sfu_cycle >> 2;
+    wire [cfg_size_bw-1:0] window_x = window_idx & ((width >> 1) - 1'b1); // horizontal index = window_x % (width / 2)
+    wire [cfg_size_bw-1:0] window_base_addr = ((window_idx - window_x) << 2) + (window_x << 1); // top left address
+    wire [cfg_size_bw-1:0] pool_pixel_addr = window_base_addr + (sfu_cycle[1] ? width : 0) + sfu_cycle[0]; // cycle = 0, 1:top row. 2, 3:bottom row
+    
+     wire [psum_addr_bw-1:0] sfu_addr = to * size + (pool_en ? pool_pixel_addr : sfu_cycle);
 
-    // l0
-    reg l0_rd;
-    reg [col-1:0] l0_wr;
-    reg [row*bw-1:0] l0_in;
-    wire [row*bw-1:0] l0_data;
-    wire l0_ready, l0_full;
+    wire [cfg_size_bw-1:0] result_idx = sfu_cycle - 1'b1;
 
-    // mac_array
-    reg [1:0] mac_inst;
-    wire [psum_line_bw-1:0] mac_psums;
-    wire [col-1:0] mac_valid;
-    wire weight_reset = (state != S_KNL) && (state_nxt == S_KNL);
+    wire [act_addr_bw-1:0] sfu_act_addr = pool_en ? to * (size >> 2) + (result_idx >> 2) : to * size + result_idx;
 
-    // ofifo
-    wire [psum_line_bw-1:0] ofifo_data;
-    wire ofifo_rd;
+    assign o_act_addr = sfu_wr ? sfu_act_addr : eval_act_addr;
 
+    wire sfu_done = (state == S_SFU) && sfu_wr && (sfu_cycle == size) && (to == out_tiles - 1'b1);
+
+    genvar i;
+    generate
+        for (i=0; i<col; i=i+1) begin: sfu_lane
+            localparam BASE = i*(m_bw + n_bw);
+            
+            wire signed [psum_bw-1:0] psum_int = psum[i*psum_bw +: psum_bw];
+            wire signed [m_bw-1:0]    m     = i_mn_rdata[BASE+n_bw +: m_bw];
+            wire signed [n_bw-1:0]    n     = i_mn_rdata[BASE +: n_bw];
+
+            reg signed [psum_bw-1:0] best;
+            wire take_pixel = (!pool_en ||
+                    // max pool
+                    result_idx[1:0]==2'd0 || // always take first pixel
+                    (m[m_bw-1] ? (psum_int < best) : (psum_int > best)) ); // take small if M<0, take big if M>0
+            wire signed [psum_bw-1:0] selected_psum =  take_pixel ? psum_int : best;
+            
+            always @(posedge clk) begin
+            if ( (state == S_SFU) && (sfu_cycle != 0) && (sfu_cycle <= size) && pool_en && m != 0 && result_idx[1:0] != 2'd3)
+                best <= selected_psum;
+            end
+
+            wire signed [psum_bw-1:0] operand = (m == 0) ? 0 : selected_psum;
+            wire signed [psum_bw+m_bw:0] product_int =  $signed(m)*$signed(operand) + $signed(n);
+            wire signed [psum_bw+m_bw:0] product = product_int >>> F;
+            assign o_act_wdata[i*bw +: bw] = (product <= 0)  ? 4'd0 : (product >= 15) ? 4'd15 : product[bw-1:0];
+            end
+    endgenerate
+
+    // sram
+    assign o_a_addr  = (state == S_SFU) ? sfu_addr : wb_a_addr;
+    assign o_b_addr  = (state == S_SFU) ? sfu_addr : wb_b_addr;
+
+    assign o_a_cen_n = (state == S_SFU) ? !(sfu_rd && target_mem == MEM_A) : wb_a_cen_n;
+    assign o_b_cen_n = (state == S_SFU) ? !(sfu_rd &&  target_mem == MEM_B) : wb_b_cen_n;
+
+    assign o_a_wen_n = (state == S_SFU) ? 1'b1 : wb_a_wen_n;
+    assign o_b_wen_n = (state == S_SFU) ? 1'b1 : wb_b_wen_n;
+    
     // submodules
     wb_ctrl wb_ctrl_inst(.clk(clk), .rst_n(rst_n), .target_mem(target_mem),
-        .i_psum_addr(writeback_addr), .i_first_pass(first_pass),
-        .i_wen_n(wb_wen_n),
+        .i_psum_addr(writeback_addr), .i_first_pass(first_pass), .i_wen_n(wb_wen_n),
         .i_ofifo_data(ofifo_data), .o_ofifo_rd(ofifo_rd),
-        .i_a_rdata(i_a_rdata), .o_a_wdata(o_a_wdata), .o_a_addr(o_a_addr),
-        .o_a_cen_n(o_a_cen_n), .o_a_wen_n(o_a_wen_n),
-        .i_b_rdata(i_b_rdata), .o_b_wdata(o_b_wdata), .o_b_addr(o_b_addr),
-        .o_b_cen_n(o_b_cen_n), .o_b_wen_n(o_b_wen_n));
+        .i_a_rdata(i_a_rdata), .o_a_wdata(o_a_wdata), .o_a_addr(wb_a_addr), .o_a_cen_n(wb_a_cen_n), .o_a_wen_n(wb_a_wen_n),
+        .i_b_rdata(i_b_rdata), .o_b_wdata(o_b_wdata), .o_b_addr(wb_b_addr), .o_b_cen_n(wb_b_cen_n), .o_b_wen_n(wb_b_wen_n));
 
     l0 l0_inst(.clk(clk), .rst_n(rst_n), .out(l0_data),
         .in(l0_in), .rd(l0_rd), .wr(l0_wr), .o_full(l0_full), .o_ready(l0_ready));
@@ -190,7 +257,7 @@ module corelet(clk, rst_n, start, done, cfg_i_ch, cfg_o_ch, cfg_size, cfg_pool_e
             state <= state_nxt;
     end
 
-// Datapath
+// control
     always @(*) begin
     // default
         // config
@@ -203,13 +270,18 @@ module corelet(clk, rst_n, start, done, cfg_i_ch, cfg_o_ch, cfg_size, cfg_pool_e
         ti_nxt = ti;
         to_nxt = to;
 
-        // kernel loading
+        // S_KNL
         k_nxt = k;
         knl_cycle_nxt = 0;
 
-        // evaluation
+        // S_EVAL
         eval_cycle_nxt = 0;
         writeback_addr = 0;
+
+        // S_SFU
+        sfu_rd        = 1'b0;
+        sfu_wr        = 1'b0;
+        sfu_cycle_nxt = 0;
 
         // weight
         {o_w_cen_n, o_w_wen_n} = 2'b11;
@@ -292,10 +364,30 @@ module corelet(clk, rst_n, start, done, cfg_i_ch, cfg_o_ch, cfg_size, cfg_pool_e
                         ti_nxt = ti + 1'b1;
                     end
                 end
+                if (eval_done && last_tile)to_nxt = 0;
             end
 
             S_SFU: begin
+                if (sfu_cycle == 0)
+                    // m,n read at the first cycle
+                    o_mn_cen_n = 1'b0; 
 
+                if (sfu_cycle < size) begin
+                    sfu_rd        = 1'b1;
+                    sfu_cycle_nxt = sfu_cycle + 1'b1;
+                end
+
+                if (sfu_cycle != 0 && sfu_cycle <= size) begin
+                    // write to act 1 cycle after sfu reading psum
+                    if (!pool_en || result_idx[1:0] == 2'd3) begin
+                        sfu_wr      = 1'b1;
+                        o_act_cen_n = 1'b0;
+                        o_act_wen_n = 1'b0;
+                    end
+                end
+
+                if (sfu_cycle == size && to != out_tiles - 1'b1)
+                    to_nxt = to + 1'b1;
             end
         endcase
     end
@@ -317,6 +409,10 @@ module corelet(clk, rst_n, start, done, cfg_i_ch, cfg_o_ch, cfg_size, cfg_pool_e
             // S_EVAL
             inbound_q <= 0;
             eval_cycle <= 0;
+
+            // S_SFU
+            sfu_cycle <= 0;
+            
         end else begin
             // config
             i_ch <= i_ch_nxt;
@@ -335,6 +431,11 @@ module corelet(clk, rst_n, start, done, cfg_i_ch, cfg_o_ch, cfg_size, cfg_pool_e
             // S_EVAL
             inbound_q <= inbound;
             eval_cycle <= eval_cycle_nxt;
+
+            // S_SFU
+            sfu_cycle <= sfu_cycle_nxt;
+
+            done <= sfu_done;
         end
     end
 endmodule

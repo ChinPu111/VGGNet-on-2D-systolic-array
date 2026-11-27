@@ -1,26 +1,31 @@
 `timescale 1ns/1ns
-
 module core_tb;
+    `include "param.vh"
     parameter integer START_LAYER = 8;
     parameter integer END_LAYER = 8;
     parameter TIMEOUT_CYCLES = 1000000000;
-    localparam CH8=3'd0, CH64=3'd1, CH128=3'd2, CH256=3'd3, CH512=3'd4;
+    localparam CH8=3'd0, CH64=3'd1;
+`ifdef COMPRESSED
+    localparam CH24=3'd2, CH40=3'd3, CH48=3'd4;
+`else
+    localparam CH128=3'd2, CH256=3'd3, CH512=3'd4;
+`endif
 
     reg clk = 0;
     reg rst_n = 0;
     reg start = 0;
     wire done;
     reg [2:0] cfg_in_ch, cfg_on_ch;
-    reg [cfg_width_bw-1:0] cfg_width;
+    reg [cfg_size_bw-1:0] cfg_size;
     reg cfg_pool_en;
-    reg [31:0] golden [0:8191];
+    reg [31:0] golden [0:act_depth-1];
     reg [8*512-1:0] data_dir, path;
     integer layer, addr, cycles, out_words;
     integer result_fd;
 
     core dut (.clk(clk), .rst_n(rst_n), .start(start), .done(done),
               .cfg_i_ch(cfg_in_ch), .cfg_o_ch(cfg_on_ch),
-              .cfg_width(cfg_width), .cfg_pool_en(cfg_pool_en));
+              .cfg_size(cfg_size), .cfg_pool_en(cfg_pool_en));
     always #5 clk = ~clk;
 
     // The core receives a 3-bit channel code. Decode it to size the SRAM transfers.
@@ -29,21 +34,27 @@ module core_tb;
         case (code)
             CH8: channels = 8;
             CH64: channels = 64;
+`ifdef COMPRESSED
+            CH24: channels = 24;
+            CH40: channels = 40;
+            CH48: channels = 48;
+`else
             CH128: channels = 128;
             CH256: channels = 256;
             CH512: channels = 512;
+`endif
             default: channels = 0;
         endcase
     endfunction
 
     task configure;
         input [2:0] cin, cout;
-        input [10:0] width;
+        input [10:0] size;
         input pool;
         begin
             cfg_in_ch = cin;
             cfg_on_ch = cout;
-            cfg_width = width;
+            cfg_size = size;
             cfg_pool_en = pool;
         end
     endtask
@@ -66,7 +77,11 @@ module core_tb;
 
         // Run from the repository root or pass +DATA_DIR=<path> to the simulator.
         if (!$value$plusargs("DATA_DIR=%s", data_dir))
+`ifdef COMPRESSED
+            data_dir = "tb/core/data_compressed";
+`else
             data_dir = "tb/core/data";
+`endif
 
         repeat (2) @(negedge clk);
         rst_n = 1;
@@ -78,6 +93,19 @@ module core_tb;
         for (layer = START_LAYER; layer <= END_LAYER; layer = layer + 1) begin
             // Input channels, output channels, spatial pixel count, pooling.
             case (layer)
+`ifdef COMPRESSED
+                1:      configure(CH24, CH40, 1024, 1);
+                2:      configure(CH40, CH40,  256, 0);
+                3:      configure(CH40, CH64,  256, 1);
+                4:      configure(CH64, CH64,   64, 0);
+                5:      configure(CH64, CH64,   64, 0);
+                6:      configure(CH64, CH24,   64, 1);
+                7:      configure(CH24, CH8,    16, 0);
+                8:      configure(CH8,  CH8,    16, 0);
+                9:      configure(CH8,  CH24,   16, 1);
+                10, 11: configure(CH24, CH24,    4, 0);
+                12:     configure(CH24, CH48,    4, 1);
+`else
                 1:      configure(CH64,  CH64,  1024, 1);
                 2:      configure(CH64,  CH128,  256, 0);
                 3:      configure(CH128, CH128,  256, 1);
@@ -89,13 +117,14 @@ module core_tb;
                 9:      configure(CH8,   CH512,   16, 1);
                 10, 11: configure(CH512, CH512,    4, 0);
                 12:     configure(CH512, CH512,    4, 1);
+`endif
             endcase
 
             if (layer == START_LAYER) begin
                 $sformat(path, "%0s/act_layer%0d_in.txt", data_dir, layer);
                 require_file;
                 $readmemb(path, dut.sram_act_inst.mem, 0,
-                          cfg_width * channels(cfg_in_ch) / 8 - 1);
+                          cfg_size * channels(cfg_in_ch) / 8 - 1);
             end
 
             // Each input/output channel pair has nine weights (a 3 x 3 kernel).
@@ -129,7 +158,7 @@ module core_tb;
                 $fatal(1, "Layer %0d timed out", layer);
 
             // Eight output channels share a word; pooling quarters the pixel count.
-            out_words = cfg_width * channels(cfg_on_ch) / 8;
+            out_words = cfg_size * channels(cfg_on_ch) / 8;
             if (cfg_pool_en)
                 out_words = out_words / 4;
 

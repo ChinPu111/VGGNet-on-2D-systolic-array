@@ -21,19 +21,20 @@ module mac_row (clk, out_s, in_w, in_n, valid, inst_w, reset, weight_reset);
   assign inst_bus[1:0] = inst_w;
 
   genvar i;
-  for (i=1; i < col+1 ; i=i+1) begin : col_num
-      mac_tile #(.bw(bw), .psum_bw(psum_bw)) mac_tile_instance (
-        .clk(clk),
-        .weight_reset(weight_reset),
-        .reset(reset),
-        .in_w(in_bus[bw*(i-1) +:bw]),
-        .out_e(in_bus[bw*(i) +:bw]),
-        .inst_w(inst_bus[2*(i-1) +:2]),
-        .inst_e(inst_bus[2*(i) +:2]),
-        .in_n(in_n[psum_bw*(i-1) +:psum_bw]),
-        .out_s(out_s[psum_bw*(i-1) +:psum_bw])
-      );
-      assign valid[i-1] = inst_bus[2*(i)+1];
-  end
-
+  generate
+    for (i=1; i < col+1 ; i=i+1) begin : col_num
+        mac_tile #(.bw(bw), .psum_bw(psum_bw)) mac_tile_instance (
+          .clk(clk),
+          .weight_reset(weight_reset),
+          .reset(reset),
+          .in_w(in_bus[bw*(i-1) +:bw]),
+          .out_e(in_bus[bw*(i) +:bw]),
+          .inst_w(inst_bus[2*(i-1) +:2]),
+          .inst_e(inst_bus[2*(i) +:2]),
+          .in_n(in_n[psum_bw*(i-1) +:psum_bw]),
+          .out_s(out_s[psum_bw*(i-1) +:psum_bw])
+        );
+        assign valid[i-1] = inst_bus[2*(i)+1];
+    end
+  endgenerate
 endmodule

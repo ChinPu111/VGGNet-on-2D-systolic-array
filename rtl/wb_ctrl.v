@@ -1,5 +1,3 @@
-`define MEM_A 0
-`define MEM_B 1
 module wb_ctrl (
     clk, rst_n, target_mem, i_psum_addr, i_wen_n, i_first_pass,
     i_ofifo_data, o_ofifo_rd,
@@ -55,7 +53,7 @@ module wb_ctrl (
 
         o_ofifo_rd = 0;
         if (!i_wen_n && !i_first_pass) begin
-            if (target_mem == `MEM_A)begin
+            if (target_mem == MEM_A)begin
                 // initiate B read
                 o_b_cen_n = 0;
                 o_b_addr = i_psum_addr;
@@ -67,7 +65,7 @@ module wb_ctrl (
         end
         if (!wen_n_q) begin
             o_ofifo_rd = 1;
-            if (target_mem_q == `MEM_A)begin
+            if (target_mem_q == MEM_A)begin
                 // initiate A write
                 o_a_wen_n = 0;
                 o_a_cen_n = 0;
@@ -101,7 +99,7 @@ module wb_ctrl (
 
     always @(posedge clk or negedge rst_n)begin
         if (!rst_n)begin
-            target_mem_q <= `MEM_A;
+            target_mem_q <= MEM_A;
             psum_addr_q <= 0;
             first_pass_q <= 0;
             wen_n_q <= 1;

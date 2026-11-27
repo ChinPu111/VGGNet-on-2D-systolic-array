@@ -1,18 +1,17 @@
-module core (
-    input clk,
-    input rst_n,
+module core (clk, rst_n, start, done, cfg_i_ch, cfg_o_ch, cfg_size, cfg_pool_en);
+    `include "param.vh"
+    input clk;
+    input rst_n;
     
     // tb control
-    input start,
-    output done,
+    input start;
+    output done;
 
     // layer config
-    input [2:0] cfg_i_ch, // 8, 64, 128, 256, 512, 3
-    input [2:0] cfg_o_ch, // 8, 64, 128, 256, 512
-    input [cfg_size_bw-1:0] cfg_size,
-    input cfg_pool_en
-);
-    `include "param.vh"
+    input [2:0] cfg_i_ch;
+    input [2:0] cfg_o_ch;
+    input [cfg_size_bw-1:0] cfg_size;
+    input cfg_pool_en;
 
     wire [act_line_bw-1:0] act_rdata, act_wdata;
     wire [act_addr_bw-1:0] act_addr;
