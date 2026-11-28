@@ -1,37 +1,62 @@
-## Architecture
-- core.v
-    - core_let.v : control tile, and submodules, calculate address
-        - IFIFO.v
-        - OFIFO.v
-        - mac_array.v
-        - sram_ctrl.v
-        - param.vh : define ALL your parameters here
-    - mem
-        - sram_mn.v
-        - sram_psum_a.v
-        - sram_psum_b.v
-        - sram_act.v
-        - sram_w.v
+## Usage
 
-## Port 
-- asynchronous, active-low reset
+Run from the repo root:
+
+**Default** (uses `tb/core/data`)
+
+```sh
+iverilog -o /tmp/core_default -c filelist
+vvp /tmp/core_default
+```
+
+**Compressed** (uses `tb/core/data_compressed`)
+
+```sh
+iverilog -DCOMPRESSED -o /tmp/core_compressed -c filelist
+vvp /tmp/core_compressed
+```
+
+## Architecture
+```
+rtl
+├── cell
+│   ├── fifo.v
+│   ├── mac.v
+│   ├── mac_row.v
+│   └── mac_tile.v
+├── mem
+│   ├── sram_act.v
+│   ├── sram_mn.v
+│   ├── sram_psum_a.v
+│   ├── sram_psum_b.v
+│   └── sram_w.v
+├── core.v
+├── corelet.v
+├── l0.v
+├── mac_array.v
+├── ofifo.v
+├── param.vh
+└── wb_ctrl.v
+
+```
+<img src="doc/architecture.png" alt="architecture">
 
 ## Memory
-| Mem | width | depth |
+<!-- | Mem | width | depth |
 | --- | --- | --- |
 | psum_a, psum_b | $32*8=256$ | $\frac{o}{8}\cdot i\cdot j$ |
 | act | $4*8=32$ | |
 | w | $4*8=32$ | |
-| mn | $(14+18)\times 8=256$ | $max(\frac{o}{8})=64$ |
+| mn | $(14+18)\times 8=256$ | $max(\frac{o}{8})=64$ | -->
 
 <img src="doc/mem.png" alt="Memory Floor Plan" width="100%">
 
-## Bit width
+<!-- ## Bit width
 | Variable | Bit Width | Note |
 | --- | --- | --- |
 | `PE.psum` | 19 |
 | `sram.psum` | 29 | but store as 32 bits for SRAM alignment | |
-| `(MP_int + N).adder` | 29 + M_bw | since P_int(sram.psum) is at most 29 bits |
+| `(MP_int + N).adder` | 29 + M_bw | since P_int(sram.psum) is at most 29 bits | -->
 
 ## Conv
 ```
@@ -101,12 +126,14 @@ N=\mathrm{round}\left(2^F\frac{ab+d}{\Delta_{x'}}\right)
 
 
 ## MaxPool
-For a 2*2 maxpool kernel, to find $max(x_{00},x_{01},x_{10},x_{11})$
-1. Find $m_1=max(x_{00},x_{01})$ in the first row, store $m_1$ to the output matrix
-2. Find $m_2=max(x_{10},x_{11},m_1)$ in the second row, store $m_2$ to the output matrix
+For a $2\times2$ maxpool kernel, the 4 numbers $(x_{00},x_{01},x_{10},x_{11})$ are distributed across 4 word lines. Recursively compare and buffer the best result:
+- `M>0`: `best = max(psum, best)`
+- `M<0`: `best = min(psum, best)`
+
+and apply SFU to `best`.
 
 ## Testbench
-1. Load weight and activation(only layer0) into SRAM
+1. Load weight and activation(only conv1) into SRAM
 2. Load layer configuration
 3. Initiate core computation and wait for DONE signal
 4. Read result from SRAM, verify with golden
@@ -151,6 +178,10 @@ For a 2*2 maxpool kernel, to find $max(x_{00},x_{01},x_{10},x_{11})$
       SFU
    (43): MaxPool2d(kernel_size=2, stride=2, padding=0, dilation=1, ceil_mode=False)
    (44): AvgPool2d(kernel_size=1, stride=1, padding=0)
+```
+### Compressed
+```
+24, 40, M, 40, 64, M, 64, 64, 24, M, 8, 8, 24, M, 24, 24, 48, M
 ```
 ### Original
 ```
@@ -205,6 +236,9 @@ VGG(
   (classifier): Linear(in_features=512, out_features=10, bias=True)
 )
 ```
+## Port 
+- asynchronous, active-low reset
+
 ## TO BE DISCUSSED
 ### PE
 - Multiple Register w/ internal acc

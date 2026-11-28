@@ -1,7 +1,8 @@
 // Created by prof. Mingu Kang @VVIP Lab in UCSD ECE department
 // Please do not spread this code without permission 
 
-module mac_tile (clk, out_s, in_w, out_e, in_n, inst_w, inst_e, reset);
+module mac_tile (clk, out_s, in_w, out_e, in_n, inst_w, inst_e, reset, weight_reset);
+  input weight_reset;
 
         parameter bw = 4;
         parameter psum_bw = 16;
@@ -42,7 +43,9 @@ module mac_tile (clk, out_s, in_w, out_e, in_n, inst_w, inst_e, reset);
                         load_ready_q <= 1;
                 end else begin
                         if(inst_w[0] | inst_w[1]) a_q <= in_w; 
-                        if(inst_w[0] & load_ready_q) begin
+                        if (weight_reset) begin
+                                load_ready_q <= 1;
+                        end else if(inst_w[0] & load_ready_q) begin
                                 b_q <= in_w;
                                 load_ready_q <= 0;
                         end
