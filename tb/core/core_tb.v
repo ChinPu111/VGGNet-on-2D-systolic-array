@@ -23,6 +23,13 @@ module core_tb;
     reg [31:0] golden [0:act_depth-1];
     reg [8*512-1:0] data_dir, path;
     integer layer, addr, cycles, out_words;
+`ifdef INFERENCE
+    localparam inference = 1'b1;
+`else
+    localparam inference = 1'b0;
+`endif
+    localparam integer first_layer = inference ? 1 : START_LAYER;
+    localparam integer last_layer = inference ? 12 : END_LAYER;
     integer result_fd;
 
     reg signed [31:0] fc_w [0:10*FC_IN_CH-1];
@@ -80,12 +87,14 @@ module core_tb;
     initial begin
         // Save printed results in the simulator's working directory.
         // "w" overwrites the file on each run.
-        $display();
-        $display("===========Simulation Start=============");
-        $display();
-        result_fd = $fopen("core_results.txt", "w");
-        if (!result_fd)
-            $fatal(1, "Cannot open core_results.txt");
+        if (!inference) begin
+            $display();
+            $display("===========Simulation Start=============");
+            $display();
+            result_fd = $fopen("core_results.txt", "w");
+            if (!result_fd)
+                $fatal(1, "Cannot open core_results.txt");
+        end
 
         // Run from the repository root or pass +DATA_DIR=<path> to the simulator.
         if (!$value$plusargs("DATA_DIR=%s", data_dir))
@@ -98,11 +107,11 @@ module core_tb;
         repeat (2) @(negedge clk);
         rst_n = 1;
 
-        if (START_LAYER < 1 || START_LAYER > END_LAYER || END_LAYER > 12)
+        if (first_layer < 1 || first_layer > last_layer || last_layer > 12)
             $fatal(1, "Expected 1 <= START_LAYER <= END_LAYER <= 12, got %0d..%0d",
                    START_LAYER, END_LAYER);
 
-        for (layer = START_LAYER; layer <= END_LAYER; layer = layer + 1) begin
+        for (layer = first_layer; layer <= last_layer; layer = layer + 1) begin
             // Input channels, output channels, spatial pixel count, pooling.
             case (layer)
 `ifdef COMPRESSED
@@ -132,8 +141,11 @@ module core_tb;
 `endif
             endcase
 
-            if (layer == START_LAYER) begin
-                $sformat(path, "%0s/act_layer%0d_in.txt", data_dir, layer);
+            if (layer == first_layer) begin
+                if (inference)
+                    path = "tb/core/input/act_layer1_in.txt";
+                else
+                    $sformat(path, "%0s/act_layer%0d_in.txt", data_dir, layer);
                 require_file;
                 $readmemb(path, dut.sram_act_inst.mem, 0,
                           cfg_size * channels(cfg_in_ch) / 8 - 1);
@@ -169,43 +181,45 @@ module core_tb;
             if (done !== 1'b1)
                 $fatal(1, "Layer %0d timed out", layer);
 
-            // Eight output channels share a word; pooling quarters the pixel count.
-            out_words = cfg_size * channels(cfg_on_ch) / 8;
-            if (cfg_pool_en)
-                out_words = out_words / 4;
+            if (!inference) begin
+                // Eight output channels share a word; pooling quarters the pixel count.
+                out_words = cfg_size * channels(cfg_on_ch) / 8;
+                if (cfg_pool_en)
+                    out_words = out_words / 4;
 
-            if (layer == 12)
-                $sformat(path, "%0s/act_layer12_out.txt", data_dir);
-            else
-                $sformat(path, "%0s/act_layer%0d_in.txt", data_dir, layer + 1);
+                if (layer == 12)
+                    $sformat(path, "%0s/act_layer12_out.txt", data_dir);
+                else
+                    $sformat(path, "%0s/act_layer%0d_in.txt", data_dir, layer + 1);
 
-            require_file;
+                require_file;
 
-            // Fill expected words with X first so a short file leaves a detectable hole.
-            for (addr = 0; addr < out_words; addr = addr + 1)
-                golden[addr] = 32'bx;
+                // Fill expected words with X first so a short file leaves a detectable hole.
+                for (addr = 0; addr < out_words; addr = addr + 1)
+                    golden[addr] = 32'bx;
 
-            $readmemb(path, golden, 0, out_words - 1);
+                $readmemb(path, golden, 0, out_words - 1);
 
-            for (addr = 0; addr < out_words; addr = addr + 1) begin
-                // Reduction XOR yields X if any expected bit is unknown. Case inequality
-                // also flags an unknown SRAM bit when the expected word is known.
-                if ((^golden[addr] === 1'bx) ||
-                    dut.sram_act_inst.mem[addr] !== golden[addr])
-                    $fatal(1, "Layer %0d address %0d expected %h got %h",
-                           layer, addr, golden[addr], dut.sram_act_inst.mem[addr]);
+                for (addr = 0; addr < out_words; addr = addr + 1) begin
+                    // Reduction XOR yields X if any expected bit is unknown. Case inequality
+                    // also flags an unknown SRAM bit when the expected word is known.
+                    if ((^golden[addr] === 1'bx) ||
+                        dut.sram_act_inst.mem[addr] !== golden[addr])
+                        $fatal(1, "Layer %0d address %0d expected %h got %h",
+                               layer, addr, golden[addr], dut.sram_act_inst.mem[addr]);
+                end
+
+                // Print to the terminal and save the same message to the text file.
+                $display("Layer %0d passed (%0d words, cycle = %0d)",
+                         layer, out_words, cycles);
+
+                $fdisplay(result_fd, "Layer %0d passed (%0d words, cycle = %0d)",
+                          layer, out_words, cycles);
+                $fflush(result_fd);
             end
-
-            // Print to the terminal and save the same message to the text file.
-            $display("Layer %0d passed (%0d words, cycle = %0d)",
-                     layer, out_words, cycles);
-
-            $fdisplay(result_fd, "Layer %0d passed (%0d words, cycle = %0d)",
-                      layer, out_words, cycles);
-            $fflush(result_fd);
         end
 
-        if (END_LAYER == 12) begin
+        if (last_layer == 12) begin
             $sformat(path, "%0s/fc_weight.txt", data_dir);
             require_file;
             $readmemh(path, fc_w, 0, 10 * FC_IN_CH - 1);
@@ -234,7 +248,7 @@ module core_tb;
             end
             // $display("Predicted Class = %0d", pred_class);
             // $fdisplay(result_fd, "Predicted Class = %0d", pred_class);
-            $display();
+            if (!inference) $display();
             $write("Predicted class : ");
             case(pred_class) 
                 4'd0: $display("airplane");
@@ -248,12 +262,13 @@ module core_tb;
                 4'd8: $display("ship");
                 4'd9: $display("truck");
             endcase
-            $fflush(result_fd);
         end
-        $display();
-        $display("===========Simulation End===============");
-        $display();
-        $fclose(result_fd);
+        if (!inference) begin
+            $display();
+            $display("===========Simulation End===============");
+            $display();
+            $fclose(result_fd);
+        end
         $finish;
     end
 endmodule

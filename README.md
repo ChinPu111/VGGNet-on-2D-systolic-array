@@ -2,18 +2,27 @@
 
 Run from the repo root:
 
-**Default** (uses `tb/core/data`)
+**Default verification** (uses `tb/core/data`)
 
 ```sh
 iverilog -o /tmp/core_default -c filelist
 vvp /tmp/core_default
 ```
 
-**Compressed** (uses `tb/core/data_compressed`)
+**Compressed verification** (uses `tb/core/data_compressed`)
 
 ```sh
 iverilog -DCOMPRESSED -o /tmp/core_compressed -c filelist
 vvp /tmp/core_compressed
+```
+
+**Inference**
+
+Place the input activation at `tb/core/input/act_layer1_in.txt`. For the compressed model, add `-DCOMPRESSED` alongside `-DINFERENCE`.
+
+```sh
+iverilog -DINFERENCE -o /tmp/core_inference -c filelist
+vvp /tmp/core_inference
 ```
 
 ## Architecture
