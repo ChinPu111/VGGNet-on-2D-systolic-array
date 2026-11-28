@@ -1,8 +1,8 @@
 `timescale 1ns/10ps
 module core_tb;
     `include "param.vh"
-    parameter integer START_LAYER = 8;
-    parameter integer END_LAYER = 8;
+    parameter integer START_LAYER = 12;
+    parameter integer END_LAYER = 12;
     parameter TIMEOUT_CYCLES = 1000000000;
     localparam CH8=3'd0, CH64=3'd1;
 `ifdef COMPRESSED
@@ -80,6 +80,9 @@ module core_tb;
     initial begin
         // Save printed results in the simulator's working directory.
         // "w" overwrites the file on each run.
+        $display();
+        $display("===========Simulation Start=============");
+        $display();
         result_fd = $fopen("core_results.txt", "w");
         if (!result_fd)
             $fatal(1, "Cannot open core_results.txt");
@@ -213,8 +216,8 @@ module core_tb;
 
             pred_class = 0;
             max_score = 0;
-            $display("############ FC Classification Result ############");
-            $fdisplay(result_fd, "############ FC Classification Result ############");
+            // $display("############ FC Classification Result ############");
+            // $fdisplay(result_fd, "############ FC Classification Result ############");
             for (cls = 0; cls < 10; cls = cls + 1) begin
                 fc_score = {{32{fc_b[cls][31]}}, fc_b[cls]}; // sign-extend 32b -> 64b
                 for (ch = 0; ch < FC_IN_CH; ch = ch + 1) begin
@@ -222,18 +225,34 @@ module core_tb;
                     act_val_signed = {1'b0, dut.sram_act_inst.mem[ch >> 3][(ch & 7)*4 +: 4]};
                     fc_score = fc_score + act_val_signed * fc_w[cls * FC_IN_CH + ch];
                 end
-                $display("Class %0d score: %f", cls, $itor(fc_score) / 65536.0);
-                $fdisplay(result_fd, "Class %0d score: %f", cls, $itor(fc_score) / 65536.0);
+                // $display("Class %0d score: %f", cls, $itor(fc_score) / 65536.0);
+                // $fdisplay(result_fd, "Class %0d score: %f", cls, $itor(fc_score) / 65536.0);
                 if (cls == 0 || fc_score > max_score) begin
                     max_score = fc_score;
                     pred_class = cls;
                 end
             end
-            $display("Predicted Class = %0d", pred_class);
-            $fdisplay(result_fd, "Predicted Class = %0d", pred_class);
+            // $display("Predicted Class = %0d", pred_class);
+            // $fdisplay(result_fd, "Predicted Class = %0d", pred_class);
+            $display();
+            $write("Predicted class : ");
+            case(pred_class) 
+                4'd0: $display("airplane");
+                4'd1: $display("car");
+                4'd2: $display("bird");
+                4'd3: $display("cat");
+                4'd4: $display("deer");
+                4'd5: $display("dog");
+                4'd6: $display("frog");
+                4'd7: $display("horse");
+                4'd8: $display("ship");
+                4'd9: $display("truck");
+            endcase
             $fflush(result_fd);
         end
-
+        $display();
+        $display("===========Simulation End===============");
+        $display();
         $fclose(result_fd);
         $finish;
     end
