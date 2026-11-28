@@ -7,8 +7,10 @@ module core_tb;
     localparam CH8=3'd0, CH64=3'd1;
 `ifdef COMPRESSED
     localparam CH24=3'd2, CH40=3'd3, CH48=3'd4;
+    localparam integer FC_IN_CH = 48;
 `else
     localparam CH128=3'd2, CH256=3'd3, CH512=3'd4;
+    localparam integer FC_IN_CH = 512;
 `endif
 
     reg clk = 0;
@@ -22,6 +24,16 @@ module core_tb;
     reg [8*512-1:0] data_dir, path;
     integer layer, addr, cycles, out_words;
     integer result_fd;
+
+    reg signed [31:0] fc_w [0:10*FC_IN_CH-1];
+    reg signed [31:0] fc_b [0:9];
+    reg signed [63:0] fc_score;
+    reg signed [63:0] max_score;
+    reg signed [4:0]  act_val_signed;
+    integer cls, ch, pred_class;
+
+    parameter integer START_LAYER = 1;
+    parameter integer END_LAYER = 12;
 
     core dut (.clk(clk), .rst_n(rst_n), .start(start), .done(done),
               .cfg_i_ch(cfg_in_ch), .cfg_o_ch(cfg_on_ch),
