@@ -205,6 +205,38 @@ module core_tb;
             $fflush(result_fd);
         end
 
+        if (END_LAYER == 12) begin
+            $sformat(path, "%0s/fc_weight.txt", data_dir);
+            require_file;
+            $readmemh(path, fc_w, 0, 10 * FC_IN_CH - 1);
+
+            $sformat(path, "%0s/fc_bias.txt", data_dir);
+            require_file;
+            $readmemh(path, fc_b, 0, 9);
+
+            pred_class = 0;
+            max_score = 0;
+            $display("############ FC Classification Result ############");
+            $fdisplay(result_fd, "############ FC Classification Result ############");
+            for (cls = 0; cls < 10; cls = cls + 1) begin
+                fc_score = {{32{fc_b[cls][31]}}, fc_b[cls]}; // sign-extend 32b -> 64b
+                for (ch = 0; ch < FC_IN_CH; ch = ch + 1) begin
+                    // sram_act is 32-bit wide (8 channels per word)
+                    act_val_signed = {1'b0, dut.sram_act_inst.mem[ch >> 3][(ch & 7)*4 +: 4]};
+                    fc_score = fc_score + act_val_signed * fc_w[cls * FC_IN_CH + ch];
+                end
+                $display("Class %0d score: %f", cls, $itor(fc_score) / 65536.0);
+                $fdisplay(result_fd, "Class %0d score: %f", cls, $itor(fc_score) / 65536.0);
+                if (cls == 0 || fc_score > max_score) begin
+                    max_score = fc_score;
+                    pred_class = cls;
+                end
+            end
+            $display("Predicted Class = %0d", pred_class);
+            $fdisplay(result_fd, "Predicted Class = %0d", pred_class);
+            $fflush(result_fd);
+        end
+
         $fclose(result_fd);
         $finish;
     end
