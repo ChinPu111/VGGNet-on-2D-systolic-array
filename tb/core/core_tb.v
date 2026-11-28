@@ -1,4 +1,4 @@
-`timescale 1ns/1ns
+`timescale 1ns/10ps
 module core_tb;
     `include "param.vh"
     parameter integer START_LAYER = 8;
@@ -31,9 +31,6 @@ module core_tb;
     reg signed [63:0] max_score;
     reg signed [4:0]  act_val_signed;
     integer cls, ch, pred_class;
-
-    parameter integer START_LAYER = 1;
-    parameter integer END_LAYER = 12;
 
     core dut (.clk(clk), .rst_n(rst_n), .start(start), .done(done),
               .cfg_i_ch(cfg_in_ch), .cfg_o_ch(cfg_on_ch),
