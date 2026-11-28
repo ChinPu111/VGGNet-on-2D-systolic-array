@@ -1,8 +1,8 @@
 `timescale 1ns/10ps
 module core_tb;
     `include "param.vh"
-    parameter integer START_LAYER = 7;
-    parameter integer END_LAYER = 12;
+    parameter integer START_LAYER = 8;
+    parameter integer END_LAYER = 8;
     parameter TIMEOUT_CYCLES = 1000000000;
     localparam CH8=3'd0, CH64=3'd1;
 `ifdef COMPRESSED

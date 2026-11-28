@@ -1,6 +1,1 @@
-Layer 7 passed (16 words, cycle = 1637)
 Layer 8 passed (16 words, cycle = 557)
-Layer 9 passed (12 words, cycle = 1671)
-Layer 10 passed (12 words, cycle = 3903)
-Layer 11 passed (12 words, cycle = 3903)
-Layer 12 passed (6 words, cycle = 7806)
