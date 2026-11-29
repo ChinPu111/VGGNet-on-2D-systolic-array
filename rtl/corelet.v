@@ -179,9 +179,27 @@ module corelet(clk, rst_n, start, done, cfg_i_ch, cfg_o_ch, cfg_size, cfg_pool_e
 
     wire [act_addr_bw-1:0] sfu_act_addr = pool_en ? to * (size >> 2) + (result_idx >> 2) : to * size + result_idx;
 
-    assign o_act_addr = sfu_wr ? sfu_act_addr : eval_act_addr;
+    reg sfu_wr_q, sfu_last_q;
+    reg [act_addr_bw-1:0] sfu_act_addr_q;
 
-    wire sfu_done = (state == S_SFU) && sfu_wr && (sfu_cycle == size) && (to == out_tiles - 1'b1);
+    always @(posedge clk or negedge rst_n) begin
+        if (!rst_n) begin
+            sfu_wr_q   <= 1'b0;
+            sfu_last_q <= 1'b0;
+        end else begin
+            sfu_wr_q   <= sfu_wr;
+            sfu_last_q <= sfu_wr && (sfu_cycle == size) &&
+                          (to == out_tiles - 1'b1);
+        end
+    end
+
+    always @(posedge clk) begin
+        if (sfu_wr)
+            sfu_act_addr_q <= sfu_act_addr;
+    end
+
+    assign o_act_addr = sfu_wr_q ? sfu_act_addr_q : eval_act_addr;
+    wire sfu_done = sfu_last_q;
 
     genvar i;
     generate
@@ -204,8 +222,19 @@ module corelet(clk, rst_n, start, done, cfg_i_ch, cfg_o_ch, cfg_size, cfg_pool_e
                 best <= selected_psum;
             end
 
-            wire signed [psum_bw-1:0] operand = (m == 0) ? 0 : selected_psum;
-            wire signed [psum_bw+m_bw:0] product_int =  $signed(m)*$signed(operand) + $signed(n);
+            reg signed [psum_bw-1:0] operand_q;
+            reg signed [m_bw-1:0]    m_q;
+            reg signed [n_bw-1:0]    n_q;
+
+            always @(posedge clk) begin
+                if (sfu_wr) begin
+                    operand_q <= (m == 0) ? 0 : selected_psum;
+                    m_q       <= m;
+                    n_q       <= n;
+                end
+            end
+
+            wire signed [psum_bw+m_bw:0] product_int = m_q * operand_q + n_q;
             wire signed [psum_bw+m_bw:0] product = product_int >>> F;
             assign o_act_wdata[i*bw +: bw] = (product <= 0)  ? 4'd0 : (product >= 15) ? 4'd15 : product[bw-1:0];
             end
@@ -367,22 +396,21 @@ module corelet(clk, rst_n, start, done, cfg_i_ch, cfg_o_ch, cfg_size, cfg_pool_e
             end
 
             S_SFU: begin
-                if (sfu_cycle == 0)
+                if (!sfu_done && sfu_cycle == 0)
                     // m,n read at the first cycle
                     o_mn_cen_n = 1'b0; 
 
-                if (sfu_cycle < size) begin
+                if (!sfu_done && sfu_cycle < size) begin
                     sfu_rd        = 1'b1;
                     sfu_cycle_nxt = sfu_cycle + 1'b1;
                 end
 
-                if (sfu_cycle != 0 && sfu_cycle <= size) begin
-                    // write to act 1 cycle after sfu reading psum
-                    if (!pool_en || result_idx[1:0] == 2'd3) begin
-                        sfu_wr      = 1'b1;
-                        o_act_cen_n = 1'b0;
-                        o_act_wen_n = 1'b0;
-                    end
+                sfu_wr = (sfu_cycle != 0) && (sfu_cycle <= size) &&
+                         (!pool_en || result_idx[1:0] == 2'd3);
+
+                if (sfu_wr_q) begin
+                    o_act_cen_n = 1'b0;
+                    o_act_wen_n = 1'b0;
                 end
 
                 if (sfu_cycle == size && to != out_tiles - 1'b1)
