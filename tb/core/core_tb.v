@@ -1,18 +1,16 @@
 `timescale 1ns/10ps
 module core_tb;
     `include "param.vh"
-    parameter integer START_LAYER = 12;
+    parameter integer START_LAYER = 1;
     parameter integer END_LAYER = 12;
     parameter TIMEOUT_CYCLES = 1000000000;
     localparam CH8=3'd0, CH64=3'd1;
 `ifdef COMPRESSED
     localparam CH24=3'd2, CH40=3'd3, CH48=3'd4;
     localparam integer FC_IN_CH = 48;
-    localparam integer L0_OUT_CH = 24;
 `else
     localparam CH128=3'd2, CH256=3'd3, CH512=3'd4;
     localparam integer FC_IN_CH = 512;
-    localparam integer L0_OUT_CH = 64;
 `endif
 
     reg clk = 0;
@@ -40,17 +38,6 @@ module core_tb;
     reg signed [63:0] max_score;
     reg signed [4:0]  act_val_signed;
     integer cls, ch, pred_class;
-
-    reg [31:0]  l0_act_mem [0:1023];
-    reg [31:0]  l0_w_mem   [0:9*L0_OUT_CH-1];
-    reg [255:0] l0_mn_mem  [0:(L0_OUT_CH/8)-1];
-    reg signed [4:0]  l0_a_s;
-    reg signed [3:0]  l0_w_s;
-    reg signed [14:0] l0_m_s;
-    reg signed [16:0] l0_n_s;
-    reg signed [63:0] l0_psum, l0_acc, l0_shifted;
-    reg [3:0]         l0_q;
-    integer oc, ic, h, w, kh, kw, ih, iw;
 
     core dut (.clk(clk), .rst_n(rst_n), .start(start), .done(done),
               .cfg_i_ch(cfg_in_ch), .cfg_o_ch(cfg_on_ch),
@@ -100,10 +87,10 @@ module core_tb;
     initial begin
         // Save printed results in the simulator's working directory.
         // "w" overwrites the file on each run.
+        $display();
+        $display("===========Simulation Start=============");
+        $display();
         if (!inference) begin
-            $display();
-            $display("===========Simulation Start=============");
-            $display();
             result_fd = $fopen("core_results.txt", "w");
             if (!result_fd)
                 $fatal(1, "Cannot open core_results.txt");
@@ -123,53 +110,6 @@ module core_tb;
         if (first_layer < 1 || first_layer > last_layer || last_layer > 12)
             $fatal(1, "Expected 1 <= START_LAYER <= END_LAYER <= 12, got %0d..%0d",
                    START_LAYER, END_LAYER);
-
-        if (inference) begin
-            path = "tb/core/input/act_layer0_in.txt";
-            require_file;
-            $readmemb(path, l0_act_mem, 0, 1023);
-
-            $sformat(path, "%0s/weight_layer0.txt", data_dir);
-            require_file;
-            $readmemb(path, l0_w_mem, 0, 9 * L0_OUT_CH - 1);
-
-            $sformat(path, "%0s/mn_layer0.txt", data_dir);
-            require_file;
-            $readmemb(path, l0_mn_mem, 0, (L0_OUT_CH / 8) - 1);
-
-            for (oc = 0; oc < L0_OUT_CH; oc = oc + 1) begin
-                l0_m_s = l0_mn_mem[oc >> 3][(oc & 7) * 32 + 17 +: 15];
-                l0_n_s = l0_mn_mem[oc >> 3][(oc & 7) * 32 +: 17];
-                for (h = 0; h < 32; h = h + 1) begin
-                    for (w = 0; w < 32; w = w + 1) begin
-                        l0_psum = 0;
-                        for (kh = 0; kh < 3; kh = kh + 1) begin
-                            for (kw = 0; kw < 3; kw = kw + 1) begin
-                                ih = h + kh - 1;
-                                iw = w + kw - 1;
-                                if (ih >= 0 && ih < 32 && iw >= 0 && iw < 32) begin
-                                    for (ic = 0; ic < 3; ic = ic + 1) begin
-                                        l0_a_s = {1'b0, l0_act_mem[ih * 32 + iw][ic * 4 +: 4]};
-                                        l0_w_s = l0_w_mem[(kh * 3 + kw) * L0_OUT_CH + oc][ic * 4 +: 4];
-                                        l0_psum = l0_psum + l0_a_s * l0_w_s;
-                                    end
-                                end
-                            end
-                        end
-                        l0_acc = l0_psum * l0_m_s + l0_n_s;
-                        l0_shifted = l0_acc >>> F;
-                        if (l0_shifted <= 0)
-                            l0_q = 4'd0;
-                        else if (l0_shifted >= 15)
-                            l0_q = 4'd15;
-                        else
-                            l0_q = l0_shifted[3:0];
-
-                        dut.sram_act_inst.mem[(oc >> 3) * 1024 + h * 32 + w][(oc & 7) * 4 +: 4] = l0_q;
-                    end
-                end
-            end
-        end
 
         for (layer = first_layer; layer <= last_layer; layer = layer + 1) begin
             // Input channels, output channels, spatial pixel count, pooling.
@@ -201,8 +141,11 @@ module core_tb;
 `endif
             endcase
 
-            if (layer == first_layer && !inference) begin
-                $sformat(path, "%0s/act_layer%0d_in.txt", data_dir, layer);
+            if (layer == first_layer) begin
+                if (inference)
+                    path = "tb/core/input/act_layer1_in.txt";
+                else
+                    $sformat(path, "%0s/act_layer%0d_in.txt", data_dir, layer);
                 require_file;
                 $readmemb(path, dut.sram_act_inst.mem, 0,
                           cfg_size * channels(cfg_in_ch) / 8 - 1);
@@ -238,7 +181,9 @@ module core_tb;
             if (done !== 1'b1)
                 $fatal(1, "Layer %0d timed out", layer);
 
-            if (!inference) begin
+            if (inference) begin
+                $display("layer%0d done", layer);
+            end else begin
                 // Eight output channels share a word; pooling quarters the pixel count.
                 out_words = cfg_size * channels(cfg_on_ch) / 8;
                 if (cfg_pool_en)
@@ -305,7 +250,7 @@ module core_tb;
             end
             // $display("Predicted Class = %0d", pred_class);
             // $fdisplay(result_fd, "Predicted Class = %0d", pred_class);
-            if (!inference) $display();
+            $display();
             $write("Predicted class : ");
             case(pred_class) 
                 4'd0: $display("airplane");
@@ -321,11 +266,11 @@ module core_tb;
             endcase
         end
         if (!inference) begin
-            $display();
-            $display("===========Simulation End===============");
-            $display();
             $fclose(result_fd);
         end
+        $display();
+        $display("===========Simulation End===============");
+        $display();
         $finish;
     end
 endmodule

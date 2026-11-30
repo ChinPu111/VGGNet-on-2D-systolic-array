@@ -18,9 +18,10 @@ vvp /tmp/core_compressed
 
 **Inference**
 
-Place the input activation at `tb/core/input/act_layer1_in.txt`. For the compressed model, add `-DCOMPRESSED` alongside `-DINFERENCE`.
+Place the image in `tb/core/input/`. Run the converter for each image before running the simulator. For the compressed model, pass `--compressed` to Python and add `-DCOMPRESSED` to the compile command.
 
 ```sh
+python3 python/image_to_layer1.py input.jpeg
 iverilog -DINFERENCE -o /tmp/core_inference -c filelist
 vvp /tmp/core_inference
 ```

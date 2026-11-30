@@ -152,7 +152,7 @@ module corelet(clk, rst_n, start, done, cfg_i_ch, cfg_o_ch, cfg_size, cfg_pool_e
     wire [(cfg_size_bw-1)/2:0] width = 1'b1 <<< width_shift(size); 
     // output pixel
     wire signed [(cfg_size_bw-1)/2:0] out_y = eval_cycle >> width_shift(size); // = eval_cycle / width
-    wire signed [(cfg_size_bw-1)/2:0] out_x = eval_cycle % width;
+    wire signed [(cfg_size_bw-1)/2:0] out_x = eval_cycle & (width - 1'b1); // = eval_cycle % width
     // input pixel
     wire signed [(cfg_size_bw-1)/2:0] in_y = $signed(out_y) + $signed(k/3) - $signed(pad); // y + v - p
     wire signed [(cfg_size_bw-1)/2:0] in_x = $signed(out_x) + $signed(k%3) - $signed(pad); // x + u - p
@@ -204,7 +204,7 @@ module corelet(clk, rst_n, start, done, cfg_i_ch, cfg_o_ch, cfg_size, cfg_pool_e
     genvar i;
     generate
         for (i=0; i<col; i=i+1) begin: sfu_lane
-            localparam BASE = i*(m_bw + n_bw);
+            localparam BASE = i * mn_lane_bw;
             
             wire signed [psum_bw-1:0] psum_int = psum[i*psum_bw +: psum_bw];
             wire signed [m_bw-1:0]    m     = i_mn_rdata[BASE+n_bw +: m_bw];
@@ -234,8 +234,9 @@ module corelet(clk, rst_n, start, done, cfg_i_ch, cfg_o_ch, cfg_size, cfg_pool_e
                 end
             end
 
-            wire signed [psum_bw+m_bw:0] product_int = m_q * operand_q + n_q;
-            wire signed [psum_bw+m_bw:0] product = product_int >>> F;
+            wire signed [sfu_product_bw-1:0] scaled_psum = m_q * operand_q;
+            wire signed [sfu_sum_bw-1:0] product_int = scaled_psum + n_q;
+            wire signed [sfu_sum_bw-1:0] product = product_int >>> F;
             assign o_act_wdata[i*bw +: bw] = (product <= 0)  ? 4'd0 : (product >= 15) ? 4'd15 : product[bw-1:0];
             end
     endgenerate

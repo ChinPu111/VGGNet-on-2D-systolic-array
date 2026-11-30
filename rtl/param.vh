@@ -45,9 +45,12 @@ localparam act_depth = psum_depth;
 localparam act_addr_bw = $clog2(act_depth);
 
 // SFU
-localparam m_bw = 14;
+localparam mn_lane_bw = 32; // packed SRAM bits per channel
+localparam m_bw = 9;
 localparam n_bw = 18;
-localparam mn_line_bw = (m_bw + n_bw)*col;
+localparam mn_line_bw = mn_lane_bw * col;
+localparam sfu_product_bw = psum_bw + m_bw;
+localparam sfu_sum_bw = ((sfu_product_bw > n_bw) ? sfu_product_bw : n_bw) + 1;
 localparam mn_depth = max_channels/col; // max # of output channel
 localparam mn_addr_bw = $clog2(mn_depth);
 localparam F = 12;
