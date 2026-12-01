@@ -9,15 +9,15 @@ module mac_row (clk, out_s, in_w, in_n, valid, inst_w, reset);
   input  clk, reset;
   output [psum_bw*col-1:0] out_s;
   output [col-1:0] valid;
-  input  [bw-1:0] in_w; // inst[1]:execute, inst[0]: kernel loading
-  input  [1:0] inst_w;
+  input  [bw-1:0] in_w; // inst[2]: signed (Part 2), inst[1]: execute, inst[0]: kernel loading
+  input  [2:0] inst_w;
   input  [psum_bw*col-1:0] in_n;
 
   wire [(col+1)*bw-1:0] in_bus;
-  wire [2*(col+1)-1:0] inst_bus;
+  wire [3*(col+1)-1:0] inst_bus;
 
   assign in_bus[bw-1:0] = in_w;
-  assign inst_bus[1:0] = inst_w;
+  assign inst_bus[2:0] = inst_w;
 
   genvar i;
   generate
@@ -27,12 +27,12 @@ module mac_row (clk, out_s, in_w, in_n, valid, inst_w, reset);
           .reset(reset),
           .in_w(in_bus[bw*(i-1) +:bw]),
           .out_e(in_bus[bw*(i) +:bw]),
-          .inst_w(inst_bus[2*(i-1) +:2]),
-          .inst_e(inst_bus[2*(i) +:2]),
+          .inst_w(inst_bus[3*(i-1) +:3]),
+          .inst_e(inst_bus[3*(i) +:3]),
           .in_n(in_n[psum_bw*(i-1) +:psum_bw]),
           .out_s(out_s[psum_bw*(i-1) +:psum_bw])
         );
-        assign valid[i-1] = inst_bus[2*(i)+1];
+        assign valid[i-1] = inst_bus[3*(i)+1];
     end
   endgenerate
 

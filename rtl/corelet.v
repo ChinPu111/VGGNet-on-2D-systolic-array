@@ -1,10 +1,12 @@
 // tile control + submodule control
 module corelet (
   clk, reset, l0_wr, l0_rd, ofifo_rd, inst_w, acc,
-  l0_in, ofifo_valid, ofifo_out, sfp_in, sfp_out
+  l0_in, ofifo_valid, ofifo_out, sfp_in, sfp_out,
+  sfu_clr, sfu_shift4, sfp_raw, act_signed
 );
   parameter bw = 4;
   parameter psum_bw = 16;
+  parameter acc_bw = 20;    // Part 2: SFU / Y bank lane width
   parameter col = 8;
   parameter row = 8;
 
@@ -18,8 +20,13 @@ module corelet (
   input [row*bw-1:0] l0_in;
   output ofifo_valid;
   output [col*psum_bw-1:0] ofifo_out;
-  input [col*psum_bw-1:0] sfp_in;
+  input [col*acc_bw-1:0] sfp_in;
   output [col*psum_bw-1:0] sfp_out;
+  // Part 2
+  input sfu_clr;
+  input sfu_shift4;
+  output [col*acc_bw-1:0] sfp_raw;    // no ReLU, to Y bank
+  input act_signed;
 
   wire [row*bw-1:0] l0_out;
   wire l0_full, l0_ready, l0_valid;
@@ -56,16 +63,19 @@ module corelet (
     .reset(reset),
     .in_w(l0_out),
     .in_n({(col*psum_bw){1'b0}}),
-    .inst_w(inst_w),
+    .inst_w({act_signed, inst_w}),
     .out_s(mac_out_s),
     .valid(mac_valid)
   );
 
-  sfp sfp_inst(
+  sfp #(.psum_bw(psum_bw), .acc_bw(acc_bw), .col(col)) sfp_inst(
     .clk(clk),
     .reset(reset),
     .acc(acc),
+    .clr(sfu_clr),
+    .shift4(sfu_shift4),
     .in_data(sfp_in),
-    .out_data(sfp_out)
+    .out_data(sfp_out),
+    .raw_data(sfp_raw)
   );
 endmodule

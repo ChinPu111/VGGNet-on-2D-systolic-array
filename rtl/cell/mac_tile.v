@@ -7,10 +7,10 @@ module mac_tile (clk, out_s, in_w, out_e, in_n, inst_w, inst_e, reset);
         parameter psum_bw = 16;
 
         output [psum_bw-1:0] out_s;
-        input  [bw-1:0] in_w; // inst[1]:execute, inst[0]: kernel loading
+        input  [bw-1:0] in_w; // inst[2]: signed (Part 2), inst[1]: execute, inst[0]: kernel loading
         output [bw-1:0] out_e; 
-        input  [1:0] inst_w;
-        output [1:0] inst_e;
+        input  [2:0] inst_w;
+        output [2:0] inst_e;
         input  [psum_bw-1:0] in_n;
         input  clk;
         input  reset;
@@ -18,7 +18,7 @@ module mac_tile (clk, out_s, in_w, out_e, in_n, inst_w, inst_e, reset);
         reg [bw-1:0] a_q, b_q;
         reg [psum_bw-1:0] c_q;
         reg load_ready_q;
-        reg [1:0] inst_q;
+        reg [2:0] inst_q;
         wire [psum_bw-1:0] mac_out;
 
         assign out_e = a_q;
@@ -30,6 +30,7 @@ module mac_tile (clk, out_s, in_w, out_e, in_n, inst_w, inst_e, reset);
                 .a(a_q), 
                 .b(b_q),
                 .c(c_q),
+                .a_signed(inst_q[2]),
                 .out(mac_out)
         ); 
 
@@ -47,7 +48,7 @@ module mac_tile (clk, out_s, in_w, out_e, in_n, inst_w, inst_e, reset);
                                 load_ready_q <= 0;
                         end
                         c_q <= in_n;
-                        inst_q <= (load_ready_q == 0) ? inst_w : {inst_w[1], inst_q[0]};
+                        inst_q <= (load_ready_q == 0) ? inst_w : {inst_w[2:1], inst_q[0]};
                 end
         end
 endmodule
