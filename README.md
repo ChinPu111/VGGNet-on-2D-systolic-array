@@ -26,6 +26,10 @@ iverilog -DINFERENCE -o /tmp/core_inference -c filelist
 vvp /tmp/core_inference
 ```
 
+## Part 2: Differential Input Processing
+
+The Part 2 design (differential input processing) is in [`part_2_dip/`](part_2_dip/). See [`part_2_dip/README.md`](part_2_dip/README.md) for details.
+
 ## Architecture
 ```
 rtl
