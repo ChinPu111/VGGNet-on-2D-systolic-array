@@ -5,3 +5,4 @@ core_dip_tb.vcd
 sim.out
 __pycache__/
 *.pyc
+out/
