@@ -1,6 +1,4 @@
-// dX1 = clip(X1 - X0, -8, 7)
-// source: X1.txt - X0.txt, W = squeezed layer (layer8) weight_itile0_otile0_kij0..8.txt
-// padded 18x18 frame, row-major, ch7..ch0, 4-bit two's complement (signed -8..7), border = 0
+// dX1 = clip(X1 - X0, -8, 7), padded 18x18
 00000000000000000000000000000000
 00000000000000000000000000000000
 00000000000000000000000000000000

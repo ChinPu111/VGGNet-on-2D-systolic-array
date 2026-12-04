@@ -1,6 +1,4 @@
-// X0 & 0xF (unsigned nibble)
-// source: tb/dip/data/input/X0.txt
-// padded 18x18 frame, one word per padded pixel, row-major (q = y*18 + x), ch7..ch0, 4 bits each, border = 0
+// X0 & 0xF, padded 18x18
 00000000000000000000000000000000
 00000000000000000000000000000000
 00000000000000000000000000000000

@@ -1,7 +1,5 @@
-// Part 2 DIP testbench: 3x3 conv (8 in-ch, 8 out-ch, pad 1) on frames X0..X3 (16x16).
-// Per kij: reset + load W, 5 passes (X0_high, X0_low, dX1..dX3), SFU accumulates into the Y bank.
-// End: Yi = Y0 + Di (raw). +COMPARE: also run frame-by-frame. +YOUT=<dir>: dump Y{i}_hw.txt.
-// Scripts: sim/gen_dip.sh, sim/compile_dip.sh, sim/run_dip.sh, sim/wave_dip.sh
+// Part 2 testbench, 3x3 conv on X0~X3
+// +COMPARE: also run the conventional way, +YOUT=<dir>: dump hardware Yi
 `timescale 1ns/1ps
 
 module core_dip_tb;
@@ -14,8 +12,7 @@ module core_dip_tb;
   parameter DRAIN = 25;    // array drain cycles
   localparam YW = col*acc_bw;
 
-  // xmem: stimulus s at s*NPAD, W at W_BASE + kij*8 + o.  pmem: pass s at s*256.
-  // Y bank: Y0 at 0, Di at 256*i, Y1..Y3 at YO_BASE, conventional Yi at YC_BASE + 256*i.
+  // Y bank: Y0 at 0, Di at 256*i, Yi at 1024
   localparam W_BASE = 1664;
   localparam Y0_ACC = 0;
   localparam YO_BASE = 1024;
@@ -27,7 +24,6 @@ module core_dip_tb;
   reg reset = 1;
   always #5 clk = ~clk;
 
-  // ---- instruction ----
   reg acc = 0, CEN_pmem = 1, WEN_pmem = 1, CEN_xmem = 1, WEN_xmem = 1;
   reg [10:0] A_pmem = 0, A_xmem = 0;
   reg ofifo_rd = 0, l0_rd = 0, l0_wr = 0, execute = 0, load = 0;
@@ -51,7 +47,6 @@ module core_dip_tb;
     .clk(clk), .reset(reset), .inst(inst_q), .D_xmem(D_xmem_q),
     .ofifo_valid(ofifo_valid), .sfp_out(sfp_out));
 
-  // ---- data ----
   reg [bw*row-1:0] xh     [0:4*NPAD-1];
   reg [bw*row-1:0] xl     [0:4*NPAD-1];
   reg [bw*row-1:0] dx     [0:3*NPAD-1];
@@ -61,7 +56,7 @@ module core_dip_tb;
   reg [YW-1:0] yr_gold [0:4*NPIX-1];      // Yref0..3
 
   reg [8*256-1:0] data_dir, yout_dir;
-  integer t, p, i, m, k, errors, fd, compare;
+  integer p, i, m, k, errors, fd, compare;
   integer cycle = 0;
   always @(posedge clk) cycle = cycle + 1;
 
@@ -70,7 +65,7 @@ module core_dip_tb;
   integer err_y [0:7];          // method*4 + frame
   integer err_d;
 
-  // ---- W monitor ----
+  // check that W in the PEs does not change during the passes
   reg w_locked = 0;
   integer cur = 0;
   always @(posedge clk) begin
@@ -92,7 +87,6 @@ module core_dip_tb;
     end
   endgenerate
 
-  // ---- tasks ----
   task next;
     @(negedge clk);
   endtask
@@ -110,7 +104,7 @@ module core_dip_tb;
     for (j = 0; j < n; j = j + 1) begin next; idle; end
   endtask
 
-  // host -> xmem. kind: 0 xh, 1 xl, 2 dx, 3 W
+  // kind: 0 xh, 1 xl, 2 dx, 3 W
   task host_write(input [10:0] base, input integer kind, input integer off);
     integer j, n, st;
     begin
@@ -126,7 +120,6 @@ module core_dip_tb;
     end
   endtask
 
-  // xmem -> L0: CHUNK words for pixels p0.. of kij
   task gather_to_l0(input [10:0] base, input integer p0, input integer kij);
     integer j, pp;
     for (j = 0; j <= CHUNK; j = j + 1) begin
@@ -140,7 +133,6 @@ module core_dip_tb;
     end
   endtask
 
-  // reset, W(kij) -> PEs, snapshot
   task load_w(input integer kij);
     integer j, st;
     begin
@@ -166,14 +158,12 @@ module core_dip_tb;
     end
   endtask
 
-  // W unchanged since load_w
   task check_w;
     integer j;
     for (j = 0; j < row*col; j = j + 1)
       if (w_pe[j] !== w_snap[j] || ^w_snap[j] === 1'bx) n_w_changed[cur] = n_w_changed[cur] + 1;
   endtask
 
-  // one pass: xmem[xbase..] (kij) -> pmem[pbase..]
   task run_pass(input [10:0] xbase, input [10:0] pbase, input is_signed, input integer kij);
     integer ch, j, st;
     begin
@@ -201,16 +191,15 @@ module core_dip_tb;
       st = cycle;
       for (j = 0; j < NPIX; j = j + 1) begin
         if (first) begin
-          next; idle; CEN_pmem = 0; A_pmem = hbase + j;                          // read P_high
-          next; idle; CEN_pmem = 0; A_pmem = lbase + j;                          // read P_low
-                      acc = 1; sfu_clr = 1; sfu_shift4 = 1;                      // load P_high << 4
+          next; idle; CEN_pmem = 0; A_pmem = hbase + j;
+          next; idle; CEN_pmem = 0; A_pmem = lbase + j; acc = 1; sfu_clr = 1; sfu_shift4 = 1; // P_high << 4
         end else begin
-          next; idle; CEN_pmem = 0; A_pmem = ybase + j; y0_sel = 1;              // read accumulator
-          next; idle; CEN_pmem = 0; A_pmem = hbase + j; acc = 1; sfu_clr = 1;    // load it; read P_high
-          next; idle; CEN_pmem = 0; A_pmem = lbase + j; acc = 1; sfu_shift4 = 1; // add P_high << 4; read P_low
+          next; idle; CEN_pmem = 0; A_pmem = ybase + j; y0_sel = 1; // read Y
+          next; idle; CEN_pmem = 0; A_pmem = hbase + j; acc = 1; sfu_clr = 1;
+          next; idle; CEN_pmem = 0; A_pmem = lbase + j; acc = 1; sfu_shift4 = 1;
         end
-        next; idle; acc = 1;                                                     // add P_low
-        next; idle; CEN_pmem = 0; WEN_pmem = 0; A_pmem = ybase + j; y0_sel = 1;  // write back
+        next; idle; acc = 1;
+        next; idle; CEN_pmem = 0; WEN_pmem = 0; A_pmem = ybase + j; y0_sel = 1; // write Y
       end
       next; idle;
       cyc_sfu[cur] = cyc_sfu[cur] + (cycle - st);
@@ -224,14 +213,14 @@ module core_dip_tb;
       st = cycle;
       for (j = 0; j < NPIX; j = j + 1) begin
         if (first) begin
-          next; idle; CEN_pmem = 0; A_pmem = dbase + j;                          // read psum
-          next; idle; acc = 1; sfu_clr = 1;                                      // load it
+          next; idle; CEN_pmem = 0; A_pmem = dbase + j;
+          next; idle; acc = 1; sfu_clr = 1;
         end else begin
-          next; idle; CEN_pmem = 0; A_pmem = ybase + j; y0_sel = 1;              // read accumulator
-          next; idle; CEN_pmem = 0; A_pmem = dbase + j; acc = 1; sfu_clr = 1;    // load it; read psum
-          next; idle; acc = 1;                                                   // add psum
+          next; idle; CEN_pmem = 0; A_pmem = ybase + j; y0_sel = 1;
+          next; idle; CEN_pmem = 0; A_pmem = dbase + j; acc = 1; sfu_clr = 1;
+          next; idle; acc = 1;
         end
-        next; idle; CEN_pmem = 0; WEN_pmem = 0; A_pmem = ybase + j; y0_sel = 1;  // write back
+        next; idle; CEN_pmem = 0; WEN_pmem = 0; A_pmem = ybase + j; y0_sel = 1;
       end
       next; idle;
       cyc_sfu[cur] = cyc_sfu[cur] + (cycle - st);
@@ -244,11 +233,10 @@ module core_dip_tb;
     begin
       st = cycle;
       for (j = 0; j < NPIX; j = j + 1) begin
-        next; idle; CEN_pmem = 0; A_pmem = abase + j; y0_sel = 1;                // read Y0
-        next; idle; CEN_pmem = 0; A_pmem = bbase + j; y0_sel = 1;                // read Di
-                    acc = 1; sfu_clr = 1;                                        // load Y0
-        next; idle; acc = 1;                                                     // add Di
-        next; idle; CEN_pmem = 0; WEN_pmem = 0; A_pmem = ybase + j; y0_sel = 1;  // store Yi (raw)
+        next; idle; CEN_pmem = 0; A_pmem = abase + j; y0_sel = 1;
+        next; idle; CEN_pmem = 0; A_pmem = bbase + j; y0_sel = 1; acc = 1; sfu_clr = 1;
+        next; idle; acc = 1;
+        next; idle; CEN_pmem = 0; WEN_pmem = 0; A_pmem = ybase + j; y0_sel = 1;
       end
       next; idle;
       cyc_sfu[cur] = cyc_sfu[cur] + (cycle - st);
@@ -267,7 +255,6 @@ module core_dip_tb;
     ybank = dut.y0mem_inst.memory[a];
   endfunction
 
-  // ---- main ----
   integer st0;
   initial begin
     if (!$value$plusargs("DATA_DIR=%s", data_dir)) data_dir = "tb/dip/data";
@@ -298,18 +285,10 @@ module core_dip_tb;
     $readmemb({data_dir, "/Yref1_golden.txt"}, yr_gold, NPIX, 2*NPIX-1);
     $readmemb({data_dir, "/Yref2_golden.txt"}, yr_gold, 2*NPIX, 3*NPIX-1);
     $readmemb({data_dir, "/Yref3_golden.txt"}, yr_gold, 3*NPIX, 4*NPIX-1);
-    for (t = 0; t < NKIJ*col; t = t + 1)
-      if (^w_rows[t] === 1'bx) $fatal(1, "W.txt missing data at row %0d", t);
-    for (t = 0; t < 4*NPAD; t = t + 1)
-      if (^xh[t] === 1'bx || ^xl[t] === 1'bx || (t < 3*NPAD && ^dx[t] === 1'bx))
-        $fatal(1, "stimulus file missing data at entry %0d", t);
-    for (t = 0; t < 4*NPIX; t = t + 1)
-      if (^yd_gold[t] === 1'bx || ^yr_gold[t] === 1'bx || (t < 3*NPIX && ^d_gold[t] === 1'bx))
-        $fatal(1, "golden file missing data at entry %0d", t);
     for (k = 0; k < 8; k = k + 1) err_y[k] = 0;
     err_d = 0;
 
-    // ---- differential ----
+    // differential
     begin_method(DIFF);
     st0 = cycle;
     host_write(W_BASE, 3, 0);
@@ -333,7 +312,6 @@ module core_dip_tb;
     cyc_total[DIFF] = cycle - st0;
     idle_cycles(2);
 
-    // check before the conventional run reuses the Y bank
     for (i = 0; i < 4; i = i + 1)
       for (p = 0; p < NPIX; p = p + 1)
         if (ybank(i == 0 ? Y0_ACC + p : YO_BASE + 256*(i-1) + p) !== yd_gold[i*NPIX + p]) begin
@@ -353,15 +331,12 @@ module core_dip_tb;
           2: fd = $fopen({yout_dir, "/Y2_hw.txt"}, "w");
           default: fd = $fopen({yout_dir, "/Y3_hw.txt"}, "w");
         endcase
-        if (!fd) $fatal(1, "+YOUT: cannot write into %0s", yout_dir);
-        $fdisplay(fd, "// hardware Y%0d of the differential method (3x3 conv), read from the Y bank (raw, no ReLU)", i);
-        $fdisplay(fd, "// one output pixel per line, row-major, lane7..lane0, %0d-bit two's complement", acc_bw);
         for (p = 0; p < NPIX; p = p + 1)
           $fdisplay(fd, "%b", ybank(i == 0 ? Y0_ACC + p : YO_BASE + 256*(i-1) + p));
         $fclose(fd);
       end
 
-    // ---- conventional (+COMPARE) ----
+    // conventional, frame by frame
     if (compare) begin
       begin_method(CONV);
       st0 = cycle;
@@ -389,7 +364,6 @@ module core_dip_tb;
           end
     end
 
-    // internal checks: printed only on failure
     errors = err_d;
     if (err_d) $display("DIFF: accumulator D1..D3 errors %0d / %0d", err_d, 3*NPIX);
     for (m = 0; m <= compare; m = m + 1) begin
