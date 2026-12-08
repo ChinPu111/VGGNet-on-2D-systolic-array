@@ -10,8 +10,9 @@ import numpy as np
 from PIL import Image, ImageOps, UnidentifiedImageError
 
 
-TB = Path(__file__).resolve().parents[1] / "tb/core"
-INPUT_DIR = TB / "input"
+SIM_DIR = Path(__file__).resolve().parents[1] / "hardware/sim"
+COMP_SIM_DIR = Path(__file__).resolve().parents[2] / "alpha7/hardware/sim"
+INPUT_DIR = SIM_DIR / "input"
 IMAGE_SIZE = 28
 MAP_SIZE = 32
 LANES = 8
@@ -84,14 +85,19 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
         "image", type=Path,
-        help="filename in tb/core/input, e.g. PNG, JPG/JPEG, WebP, BMP, GIF, TIFF, or AVIF "
+        help="image path or filename in ../hardware/sim/input, e.g. PNG, JPG/JPEG, WebP, BMP, GIF, TIFF, or AVIF "
              "(first frame for multi-frame images)",
     )
     parser.add_argument("--compressed", action="store_true", help="use the 24-channel model")
+    parser.add_argument("--data-dir", type=Path, default=None, help="directory containing weight_layer0.txt and mn_layer0.txt")
     args = parser.parse_args()
-    data_dir = TB / ("data_compressed" if args.compressed else "data")
-    activation = layer0(image_pixels(INPUT_DIR / args.image), data_dir)
+
+    data_dir = args.data_dir if args.data_dir is not None else (COMP_SIM_DIR if args.compressed else SIM_DIR)
+    img_path = args.image if args.image.exists() else (INPUT_DIR / args.image)
+
+    activation = layer0(image_pixels(img_path), data_dir)
     output = INPUT_DIR / "act_layer1_in.txt"
+    output.parent.mkdir(parents=True, exist_ok=True)
     write_activation(output, activation)
     print(output)
 

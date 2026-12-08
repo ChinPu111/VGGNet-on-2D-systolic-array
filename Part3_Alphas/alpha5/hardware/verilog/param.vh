@@ -2,6 +2,8 @@
 //  parameters //
 // =========== //
 
+define COMPRESSED
+
 `ifdef COMPRESSED
     localparam max_channels = 64;
     localparam max_psums = 32 * 32 * 40;
