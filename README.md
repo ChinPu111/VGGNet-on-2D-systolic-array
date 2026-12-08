@@ -1,258 +1,79 @@
-## Usage
+# ECE 284 Final Project: Submission Structure
 
-Run from the repo root:
+Use this structure for your final project. Copy this folder into your team's GitHub repository, named `ECE284_Team_<Teamname>` with your team name, and put your files in each part. You submit by pushing a git tag to that repository (see [Submission](#submission)).
 
-**Default verification** (uses `tb/core/data`)
+Submissions that do not follow this structure may lose up to **15%**.
 
-```sh
-iverilog -o /tmp/core_default -c filelist
-vvp /tmp/core_default
-```
-
-**Compressed verification** (uses `tb/core/data_compressed`)
-
-```sh
-iverilog -DCOMPRESSED -o /tmp/core_compressed -c filelist
-vvp /tmp/core_compressed
-```
-
-**Inference**
-
-Place the image in `tb/core/input/`. Run the converter for each image before running the simulator. For the compressed model, pass `--compressed` to Python and add `-DCOMPRESSED` to the compile command.
-
-```sh
-python3 python/image_to_layer1.py input.jpeg
-iverilog -DINFERENCE -o /tmp/core_inference -c filelist
-vvp /tmp/core_inference
-```
-
-## Part 2: Differential Input Processing
-
-The Part 2 design (differential input processing) is in [`part_2_dip/`](part_2_dip/). See [`part_2_dip/README.md`](part_2_dip/README.md) for details.
-
-## Architecture
-```
-rtl
-├── cell
-│   ├── fifo.v
-│   ├── mac.v
-│   ├── mac_row.v
-│   └── mac_tile.v
-├── mem
-│   ├── sram_act.v
-│   ├── sram_mn.v
-│   ├── sram_psum_a.v
-│   ├── sram_psum_b.v
-│   └── sram_w.v
-├── core.v
-├── corelet.v
-├── l0.v
-├── mac_array.v
-├── ofifo.v
-├── param.vh
-└── wb_ctrl.v
+## Folder layout
 
 ```
-<img src="doc/architecture.png" alt="architecture">
-
-## Memory
-<!-- | Mem | width | depth |
-| --- | --- | --- |
-| psum_a, psum_b | $32*8=256$ | $\frac{o}{8}\cdot i\cdot j$ |
-| act | $4*8=32$ | |
-| w | $4*8=32$ | |
-| mn | $(14+18)\times 8=256$ | $max(\frac{o}{8})=64$ | -->
-
-<img src="doc/mem.png" alt="Memory Floor Plan" width="100%">
-
-<!-- ## Bit width
-| Variable | Bit Width | Note |
-| --- | --- | --- |
-| `PE.psum` | 19 |
-| `sram.psum` | 29 | but store as 32 bits for SRAM alignment | |
-| `(MP_int + N).adder` | 29 + M_bw | since P_int(sram.psum) is at most 29 bits | -->
-
-## Conv
-```
-// single layer
-for u, v
-      for tile_o
-            for tile_c
-                  o = tile_o * col +: col
-                  c = tile_c * row +: row
-                  load_weight(W[o, c, i, j])
-                  psum_c = sum_c(X[c, i+u-p, j+v-p]W[o,c,i,j])
-                  psum[o, i, j] += psum_c
-SFU()
-```
-## SFU : Dequant - BN - ReLU - Quant
-
-Want to compute:
-
-```math
-x_{\mathrm{int}}' =
-\mathrm{clip}_{[0,15]}
-\left(
-\mathrm{round}
-\left(
-\frac{
-\mathrm{ReLU}\left(a(P_{\mathrm{int}}\Delta_x\Delta_w+b)+d\right)
-}{
-\Delta_{x'}
-}
-\right)
-\right)
+ECE284_Team_<Teamname>/
+├── Part1_Vanilla/
+│   ├── software/            VGG16 quantization-aware training
+│   └── hardware/            RTL core, testbench and verification
+│       ├── verilog/         design files + core_tb.v
+│       └── sim/             filelist, activation.txt, weight_kij0-8.txt, psum.txt
+├── Part2_Diff_Processing/   Differential video-frame processing
+│   ├── verilog/             design files + core_tb.v
+│   └── sim/                 filelist, stimulus and expected-output files
+├── Part3_Alphas/            +alpha
+│   ├── alpha1/
+│   │   ├── software/
+│   │   └── hardware/
+│   └── alpha2/
+│       ├── software/
+│       └── hardware/
+└── Part4_docs/              Report, poster, progress report, FPGA report
 ```
 
-On hardware, we do:
+Each folder has a README.md that says what goes in it. You can keep these README files in your repository or replace them with your own notes.
 
-```math
-\boxed{
-x_{\mathrm{int,HW}}' =
-\mathrm{clip}_{[0,15]}
-\left(
-\mathrm{round}
-\left(
-\frac{MP_{\mathrm{int}}+N}{2^F}
-\right)
-\right)
-}
+## Which folder holds which part of the project
+
+| Folder | Project description |
+|--------|---------------------|
+| `Part1_Vanilla/software` | Part 1, Step 1: train VGG16 with quantization-aware training |
+| `Part1_Vanilla/hardware` | Part 1, Steps 2 to 4: RTL core, testbench and verification |
+| `Part4_docs` (FPGA report) | Part 1, Step 5: FPGA mapping |
+| `Part3_Alphas` | Part 1, Step 6: +alpha |
+| `Part2_Diff_Processing` | Part 2: differential input processing for video frames |
+| `Part4_docs` | Part 3: report and poster |
+
+## Rules for hardware folders
+
+These apply to `Part1_Vanilla/hardware`, `Part2_Diff_Processing` and every alpha `hardware` folder.
+
+- Each folder must work on its own. Its `verilog/` folder holds every design file it needs, including unchanged ones such as the SRAM models. Do not reference files in another part.
+- `sim/filelist` is named exactly `filelist`, with no `.txt` or other extension. It lists one file per line, as a path relative to `sim/` (for example `../verilog/core.v`). Do not use absolute paths.
+- TAs compile and run from inside `sim/`, for example:
+  ```
+  cd Part1_Vanilla/hardware/sim
+  iveri filelist
+  irun
+  ```
+- Because the simulation runs from `sim/`, the testbench should open text files by name only, for example `$fopen("activation.txt", "r")`.
+
+## Submission
+
+You submit by pushing a git tag to your team's GitHub repository. TAs grade the commit that the tag points to. The course staff must be able to open your repository; see the assignment page for how to give them access.
+
+| Submission | Tag | Deadline | What it is for |
+|------------|-----|----------|----------------|
+| Initial | `initial` | None | Proof of progress: your project as it was on the day of your poster presentation (passing functionality, alpha implementation and so on). |
+| Final | `final` | **December 12, 2026, 11:59 PM** (Pacific time) | Grading. Anything added after your poster session, including new alphas, must be explicitly mentioned in the report. |
+
+To create and push a tag, commit all your files first, then run:
+
+```
+git tag final
+git push origin final
 ```
 
-where
-
-```math
-a=\frac{\gamma}{\sqrt{\sigma_{\mathrm{run}}^2+\epsilon}},
-\qquad
-d=\beta-a\mu_{\mathrm{run}},
-\qquad
-b=\mathrm{bias}
-```
-
-```math
-M=\mathrm{round}\left(2^F\frac{a\Delta_x\Delta_w}{\Delta_{x'}}\right),
-\qquad
-N=\mathrm{round}\left(2^F\frac{ab+d}{\Delta_{x'}}\right)
-```
-
-- Precompute and record `M` and `N` in Python.
-- `F`: Fixed-point fractional precision. This affects the required bit widths of the multiplier and adder for `MP_int + N`.
-
-
-## MaxPool
-For a $2\times2$ maxpool kernel, the 4 numbers $(x_{00},x_{01},x_{10},x_{11})$ are distributed across 4 word lines. Recursively compare and buffer the best result:
-- `M>0`: `best = max(psum, best)`
-- `M<0`: `best = min(psum, best)`
-
-and apply SFU to `best`.
-
-## Testbench
-1. Load weight and activation(only conv1) into SRAM
-2. Load layer configuration
-3. Initiate core computation and wait for DONE signal
-4. Read result from SRAM, verify with golden
-5. Initiate next layer computation
-6. Run entire inference flow: 
-  - read in an image and convert to activation
-  - read result from the last convolution layer
-  - implement fully-connected layer in tb and print the classification result
-
-## VGG16
-### On Hardware
-```
-0  (0): Conv2d(3, 64, kernel_size=(3, 3), stride=(1, 1), padding=(1, 1), bias=False)
-     SFU
-1  (3): Conv2d(64, 64, kernel_size=(3, 3), stride=(1, 1), padding=(1, 1), bias=False)
-     SFU
-   (6): MaxPool2d(kernel_size=2, stride=2, padding=0, dilation=1, ceil_mode=False)
-2  (7): Conv2d(64, 128, kernel_size=(3, 3), stride=(1, 1), padding=(1, 1), bias=False)
-     SFU
-3  (10): Conv2d(128, 128, kernel_size=(3, 3), stride=(1, 1), padding=(1, 1), bias=False)
-      SFU
-   (13): MaxPool2d(kernel_size=2, stride=2, padding=0, dilation=1, ceil_mode=False)
-4  (14): Conv2d(128, 256, kernel_size=(3, 3), stride=(1, 1), padding=(1, 1), bias=False)
-      SFU
-5  (17): Conv2d(256, 256, kernel_size=(3, 3), stride=(1, 1), padding=(1, 1), bias=False)
-      SFU
-6  (20): Conv2d(256, 256, kernel_size=(3, 3), stride=(1, 1), padding=(1, 1), bias=False)
-      SFU
-   (23): MaxPool2d(kernel_size=2, stride=2, padding=0, dilation=1, ceil_mode=False)
-7  (24): Conv2d(256, 8, kernel_size=(3, 3), stride=(1, 1), padding=(1, 1), bias=False)
-      SFU
-8  (27): Conv2d(8, 8, kernel_size=(3, 3), stride=(1, 1), padding=(1, 1), bias=False)
-      SFU
-9  (30): Conv2d(8, 512, kernel_size=(3, 3), stride=(1, 1), padding=(1, 1), bias=False)
-      SFU
-   (33): MaxPool2d(kernel_size=2, stride=2, padding=0, dilation=1, ceil_mode=False)
-10 (34): Conv2d(512, 512, kernel_size=(3, 3), stride=(1, 1), padding=(1, 1), bias=False)
-      SFU
-11 (37): Conv2d(512, 512, kernel_size=(3, 3), stride=(1, 1), padding=(1, 1), bias=False)
-      SFU
-12 (40): Conv2d(512, 512, kernel_size=(3, 3), stride=(1, 1), padding=(1, 1), bias=False)
-      SFU
-   (43): MaxPool2d(kernel_size=2, stride=2, padding=0, dilation=1, ceil_mode=False)
-   (44): AvgPool2d(kernel_size=1, stride=1, padding=0)
-```
-### Compressed
-```
-24, 40, M, 40, 64, M, 64, 64, 24, M, 8, 8, 24, M, 24, 24, 48, M
-```
-### Original
-```
-VGG(
-  (features): Sequential(
-    (0): Conv2d(3, 64, kernel_size=(3, 3), stride=(1, 1), padding=(1, 1), bias=False)
-    (1): BatchNorm2d(64, eps=1e-05, momentum=0.1, affine=True, track_running_stats=True)
-    (2): ReLU(inplace=True)
-    (3): Conv2d(64, 64, kernel_size=(3, 3), stride=(1, 1), padding=(1, 1), bias=False)
-    (4): BatchNorm2d(64, eps=1e-05, momentum=0.1, affine=True, track_running_stats=True)
-    (5): ReLU(inplace=True)
-    (6): MaxPool2d(kernel_size=2, stride=2, padding=0, dilation=1, ceil_mode=False)
-    (7): Conv2d(64, 128, kernel_size=(3, 3), stride=(1, 1), padding=(1, 1), bias=False)
-    (8): BatchNorm2d(128, eps=1e-05, momentum=0.1, affine=True, track_running_stats=True)
-    (9): ReLU(inplace=True)
-    (10): Conv2d(128, 128, kernel_size=(3, 3), stride=(1, 1), padding=(1, 1), bias=False)
-    (11): BatchNorm2d(128, eps=1e-05, momentum=0.1, affine=True, track_running_stats=True)
-    (12): ReLU(inplace=True)
-    (13): MaxPool2d(kernel_size=2, stride=2, padding=0, dilation=1, ceil_mode=False)
-    (14): Conv2d(128, 256, kernel_size=(3, 3), stride=(1, 1), padding=(1, 1), bias=False)
-    (15): BatchNorm2d(256, eps=1e-05, momentum=0.1, affine=True, track_running_stats=True)
-    (16): ReLU(inplace=True)
-    (17): Conv2d(256, 256, kernel_size=(3, 3), stride=(1, 1), padding=(1, 1), bias=False)
-    (18): BatchNorm2d(256, eps=1e-05, momentum=0.1, affine=True, track_running_stats=True)
-    (19): ReLU(inplace=True)
-    (20): Conv2d(256, 256, kernel_size=(3, 3), stride=(1, 1), padding=(1, 1), bias=False)
-    (21): BatchNorm2d(256, eps=1e-05, momentum=0.1, affine=True, track_running_stats=True)
-    (22): ReLU(inplace=True)
-    (23): MaxPool2d(kernel_size=2, stride=2, padding=0, dilation=1, ceil_mode=False)
-    (24): Conv2d(256, 512, kernel_size=(3, 3), stride=(1, 1), padding=(1, 1), bias=False)
-    (25): BatchNorm2d(512, eps=1e-05, momentum=0.1, affine=True, track_running_stats=True)
-    (26): ReLU(inplace=True)
-    (27): Conv2d(512, 512, kernel_size=(3, 3), stride=(1, 1), padding=(1, 1), bias=False)
-    (28): BatchNorm2d(512, eps=1e-05, momentum=0.1, affine=True, track_running_stats=True)
-    (29): ReLU(inplace=True)
-    (30): Conv2d(512, 512, kernel_size=(3, 3), stride=(1, 1), padding=(1, 1), bias=False)
-    (31): BatchNorm2d(512, eps=1e-05, momentum=0.1, affine=True, track_running_stats=True)
-    (32): ReLU(inplace=True)
-    (33): MaxPool2d(kernel_size=2, stride=2, padding=0, dilation=1, ceil_mode=False)
-    (34): Conv2d(512, 512, kernel_size=(3, 3), stride=(1, 1), padding=(1, 1), bias=False)
-    (35): BatchNorm2d(512, eps=1e-05, momentum=0.1, affine=True, track_running_stats=True)
-    (36): ReLU(inplace=True)
-    (37): Conv2d(512, 512, kernel_size=(3, 3), stride=(1, 1), padding=(1, 1), bias=False)
-    (38): BatchNorm2d(512, eps=1e-05, momentum=0.1, affine=True, track_running_stats=True)
-    (39): ReLU(inplace=True)
-    (40): Conv2d(512, 512, kernel_size=(3, 3), stride=(1, 1), padding=(1, 1), bias=False)
-    (41): BatchNorm2d(512, eps=1e-05, momentum=0.1, affine=True, track_running_stats=True)
-    (42): ReLU(inplace=True)
-    (43): MaxPool2d(kernel_size=2, stride=2, padding=0, dilation=1, ceil_mode=False)
-    (44): AvgPool2d(kernel_size=1, stride=1, padding=0)
-  )
-  (classifier): Linear(in_features=512, out_features=10, bias=True)
-)
-```
-## Port 
-- asynchronous, active-low reset
-
-## TO BE DISCUSSED
-### PE
-- Multiple Register w/ internal acc
+- A tag counts only once it is on GitHub. `git tag` on its own creates it only on your computer, so check that it appears under **Tags** on your repository's GitHub page.
+- The `initial` tag must point to a commit from the day of your poster presentation. If you create it later, give it that commit's hash: `git tag initial <commit-hash>`.
+- The time the `final` tag reaches GitHub is your submission time. Pushing it after the deadline, including moving or re-pushing it, gets the same late penalty as the homeworks.
+- To change your final submission before the deadline, move the tag to your latest commit:
+  ```
+  git tag -f final
+  git push -f origin final
+  ```

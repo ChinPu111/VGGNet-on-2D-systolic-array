@@ -1,0 +1,17 @@
+﻿+incdir+../verilog
+../verilog/cell/mac.v
+../verilog/cell/mac_tile.v
+../verilog/cell/mac_row.v
+../verilog/cell/fifo.v
+../verilog/mac_array.v
+../verilog/L0.v
+../verilog/OFIFO.v
+../verilog/wb_ctrl.v
+../verilog/mem/sram_act.v
+../verilog/mem/sram_w.v
+../verilog/mem/sram_mn.v
+../verilog/mem/sram_psum_a.v
+../verilog/mem/sram_psum_b.v
+../verilog/corelet.v
+../verilog/core.v
+../verilog/core_tb.v

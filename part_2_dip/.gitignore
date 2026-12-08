@@ -1,8 +1,0 @@
-.DS_store
-core_dip_tb.vcd
-*.vvp
-*.vcd
-sim.out
-__pycache__/
-*.pyc
-out/

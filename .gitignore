@@ -1,2 +1,30 @@
+# Simulation outputs and waveforms
+*.vcd
 *.out
-.DS_Store
+sim.out
+core_results.txt
+a.out
+
+# Python artifacts and caches
+__pycache__/
+*.py[cod]
+.ipynb_checkpoints/
+*.swo
+*.swp
+
+# Large PyTorch checkpoints (>100MB violates GitHub limit)
+*.pth
+*.pth.tar
+result/
+data/
+CIFAR10/
+
+# Quartus / ModelSim artifacts
+work/
+transcript
+vsim.wlf
+output_files/
+db/
+incremental_db/
+simulation/
+*.qws

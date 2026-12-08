@@ -1,1 +1,0 @@
-Layer 12 passed (6 words, cycle = 7806)
