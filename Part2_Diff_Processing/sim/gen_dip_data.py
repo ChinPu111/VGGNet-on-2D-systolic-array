@@ -1,12 +1,9 @@
 # Part 2: generate stimulus and golden files for the 3x3 conv of X0~X3
-# output: tb/dip/data/*.txt (binary, for $readmemb)
+# reads input/X*.txt and weight_kij*.txt, writes the other .txt files here
 
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parents[2]
-IN_DIR = ROOT / "tb/dip/data/input"
-OUT_DIR = ROOT / "tb/dip/data"
-W_DIR = ROOT / "tb/core/data"
+SIM = Path(__file__).resolve().parent
 
 CH = 8
 NPIX = 16 * 16
@@ -17,7 +14,7 @@ ACC_BW = 20
 
 def read_frame(i):
     # file is channel-first, return x[pixel][ch]
-    vals = [int(v) for v in (IN_DIR / f"X{i}.txt").read_text().split()]
+    vals = [int(v) for v in (SIM / "input" / f"X{i}.txt").read_text().split()]
     return [[vals[c * NPIX + p] for c in range(CH)] for p in range(NPIX)]
 
 
@@ -25,7 +22,7 @@ def read_weights():
     # w[kij][o][c], 4-bit signed
     w = []
     for k in range(NKIJ):
-        lines = (W_DIR / f"weight_itile0_otile0_kij{k}.txt").read_text().split()
+        lines = (SIM / f"weight_kij{k}.txt").read_text().split()
         rows = [l for l in lines if not l.startswith("#")]
         kij = []
         for r in rows:
@@ -63,7 +60,7 @@ def pack(vals, bits):
 
 
 def write(name, header, lines):
-    with open(OUT_DIR / name, "w") as f:
+    with open(SIM / name, "w") as f:
         f.write(f"// {header}\n")
         f.write("\n".join(lines) + "\n")
 
@@ -71,9 +68,6 @@ def write(name, header, lines):
 def main():
     w = read_weights()
     x = [read_frame(i) for i in range(4)]
-
-    write("W.txt", "W, row = kij*8 + out-ch, in-ch7..in-ch0",
-          [pack(w[k][o], 4) for k in range(NKIJ) for o in range(CH)])
 
     for i in range(4):
         write(f"X{i}_high.txt", f"X{i} >> 4, padded 18x18", [pack([v >> 4 for v in px], 4) for px in pad(x[i])])
@@ -94,8 +88,7 @@ def main():
         yi = [[a + b for a, b in zip(y0[p], d[p])] for p in range(NPIX)]
 
         write(f"dX{i}.txt", f"dX{i} = clip(X{i} - X0, -8, 7), padded 18x18", [pack(px, 4) for px in pad(dx)])
-        write(f"D{i}_golden.txt", f"D{i} = W conv dX{i}", [pack(v, ACC_BW) for v in d])
-        write(f"Y{i}_golden.txt", f"Y{i} = Y0 + D{i}", [pack(v, ACC_BW) for v in yi])
+        write(f"Y{i}_golden.txt", f"Y{i} = Y0 + W conv dX{i}", [pack(v, ACC_BW) for v in yi])
 
         flat = [v for px in diff for v in px]
         n_sat = sum(1 for v in flat if v < -8 or v > 7)

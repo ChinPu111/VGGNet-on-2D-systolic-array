@@ -1,5 +1,4 @@
 // Part 2 testbench, 3x3 conv on X0~X3
-// +COMPARE: also run the conventional way, +YOUT=<dir>: dump hardware Yi
 `timescale 1ns/1ps
 
 module core_dip_tb;
@@ -52,18 +51,23 @@ module core_dip_tb;
   reg [bw*row-1:0] dx     [0:3*NPAD-1];
   reg [bw*row-1:0] w_rows [0:NKIJ*col-1];
   reg [YW-1:0] yd_gold [0:4*NPIX-1];      // Y0..Y3
-  reg [YW-1:0] d_gold  [0:3*NPIX-1];      // D1..D3
   reg [YW-1:0] yr_gold [0:4*NPIX-1];      // Yref0..3
 
-  reg [8*256-1:0] data_dir, yout_dir;
-  integer p, i, m, k, errors, fd, compare;
+  reg [8*64-1:0] line;
+  reg [8*16-1:0] w_name;
+  reg [bw*row-1:0] w_word;
+  integer p, i, m, k, errors, fd, rc;
   integer cycle = 0;
   always @(posedge clk) cycle = cycle + 1;
 
   integer n_pass [0:1], n_wload [0:1], n_wreload [0:1], n_reset_locked [0:1], n_w_changed [0:1];
   integer cyc_total [0:1], cyc_xfer [0:1], cyc_wld [0:1], cyc_pass [0:1], cyc_sfu [0:1];
   integer err_y [0:7];          // method*4 + frame
-  integer err_d;
+
+  reg [YW-1:0] y_diff [0:4*NPIX-1];       // differential output, kept for the accuracy check
+  reg signed [acc_bw-1:0] ya, yb;
+  integer c, d, max_err, n_sat;
+  real noise, sig;
 
   // check that W in the PEs does not change during the passes
   reg w_locked = 0;
@@ -257,36 +261,41 @@ module core_dip_tb;
 
   integer st0;
   initial begin
-    if (!$value$plusargs("DATA_DIR=%s", data_dir)) data_dir = ".";
-    $dumpfile("core_dip_tb.vcd");
-    $dumpvars(0, core_dip_tb);
-    compare = $test$plusargs("NOCOMPARE") ? 0 : 1;
+    if ($test$plusargs("VCD")) begin
+      $dumpfile("core_dip_tb.vcd");
+      $dumpvars(0, core_dip_tb);
+    end
 
-    $readmemb({data_dir, "/W.txt"}, w_rows);
-    $readmemb({data_dir, "/X0_high.txt"}, xh, 0, NPAD-1);
-    $readmemb({data_dir, "/X1_high.txt"}, xh, NPAD, 2*NPAD-1);
-    $readmemb({data_dir, "/X2_high.txt"}, xh, 2*NPAD, 3*NPAD-1);
-    $readmemb({data_dir, "/X3_high.txt"}, xh, 3*NPAD, 4*NPAD-1);
-    $readmemb({data_dir, "/X0_low.txt"}, xl, 0, NPAD-1);
-    $readmemb({data_dir, "/X1_low.txt"}, xl, NPAD, 2*NPAD-1);
-    $readmemb({data_dir, "/X2_low.txt"}, xl, 2*NPAD, 3*NPAD-1);
-    $readmemb({data_dir, "/X3_low.txt"}, xl, 3*NPAD, 4*NPAD-1);
-    $readmemb({data_dir, "/dX1.txt"}, dx, 0, NPAD-1);
-    $readmemb({data_dir, "/dX2.txt"}, dx, NPAD, 2*NPAD-1);
-    $readmemb({data_dir, "/dX3.txt"}, dx, 2*NPAD, 3*NPAD-1);
-    $readmemb({data_dir, "/Y0_golden.txt"}, yd_gold, 0, NPIX-1);
-    $readmemb({data_dir, "/Y1_golden.txt"}, yd_gold, NPIX, 2*NPIX-1);
-    $readmemb({data_dir, "/Y2_golden.txt"}, yd_gold, 2*NPIX, 3*NPIX-1);
-    $readmemb({data_dir, "/Y3_golden.txt"}, yd_gold, 3*NPIX, 4*NPIX-1);
-    $readmemb({data_dir, "/D1_golden.txt"}, d_gold, 0, NPIX-1);
-    $readmemb({data_dir, "/D2_golden.txt"}, d_gold, NPIX, 2*NPIX-1);
-    $readmemb({data_dir, "/D3_golden.txt"}, d_gold, 2*NPIX, 3*NPIX-1);
-    $readmemb({data_dir, "/Yref0_golden.txt"}, yr_gold, 0, NPIX-1);
-    $readmemb({data_dir, "/Yref1_golden.txt"}, yr_gold, NPIX, 2*NPIX-1);
-    $readmemb({data_dir, "/Yref2_golden.txt"}, yr_gold, 2*NPIX, 3*NPIX-1);
-    $readmemb({data_dir, "/Yref3_golden.txt"}, yr_gold, 3*NPIX, 4*NPIX-1);
+    for (k = 0; k < NKIJ; k = k + 1) begin
+      $sformat(w_name, "weight_kij%0d.txt", k);
+      fd = $fopen(w_name, "r");
+      for (i = 0; i < 3; i = i + 1) rc = $fgets(line, fd);   // 3 comment lines
+      for (i = 0; i < col; i = i + 1) begin
+        rc = $fscanf(fd, "%b", w_word);
+        if (rc == 1) w_rows[k*col + i] = w_word;
+      end
+      $fclose(fd);
+    end
+    $readmemb("X0_high.txt", xh, 0, NPAD-1);
+    $readmemb("X1_high.txt", xh, NPAD, 2*NPAD-1);
+    $readmemb("X2_high.txt", xh, 2*NPAD, 3*NPAD-1);
+    $readmemb("X3_high.txt", xh, 3*NPAD, 4*NPAD-1);
+    $readmemb("X0_low.txt", xl, 0, NPAD-1);
+    $readmemb("X1_low.txt", xl, NPAD, 2*NPAD-1);
+    $readmemb("X2_low.txt", xl, 2*NPAD, 3*NPAD-1);
+    $readmemb("X3_low.txt", xl, 3*NPAD, 4*NPAD-1);
+    $readmemb("dX1.txt", dx, 0, NPAD-1);
+    $readmemb("dX2.txt", dx, NPAD, 2*NPAD-1);
+    $readmemb("dX3.txt", dx, 2*NPAD, 3*NPAD-1);
+    $readmemb("Y0_golden.txt", yd_gold, 0, NPIX-1);
+    $readmemb("Y1_golden.txt", yd_gold, NPIX, 2*NPIX-1);
+    $readmemb("Y2_golden.txt", yd_gold, 2*NPIX, 3*NPIX-1);
+    $readmemb("Y3_golden.txt", yd_gold, 3*NPIX, 4*NPIX-1);
+    $readmemb("Yref0_golden.txt", yr_gold, 0, NPIX-1);
+    $readmemb("Yref1_golden.txt", yr_gold, NPIX, 2*NPIX-1);
+    $readmemb("Yref2_golden.txt", yr_gold, 2*NPIX, 3*NPIX-1);
+    $readmemb("Yref3_golden.txt", yr_gold, 3*NPIX, 4*NPIX-1);
     for (k = 0; k < 8; k = k + 1) err_y[k] = 0;
-    err_d = 0;
 
     // differential
     begin_method(DIFF);
@@ -319,54 +328,39 @@ module core_dip_tb;
                                               ybank(i == 0 ? Y0_ACC + p : YO_BASE + 256*(i-1) + p));
           err_y[DIFF*4 + i] = err_y[DIFF*4 + i] + 1;
         end
-    for (i = 1; i <= 3; i = i + 1)
-      for (p = 0; p < NPIX; p = p + 1)
-        if (ybank(256*i + p) !== d_gold[(i-1)*NPIX + p]) err_d = err_d + 1;
 
-    if ($value$plusargs("YOUT=%s", yout_dir))
-      for (i = 0; i < 4; i = i + 1) begin
-        case (i)
-          0: fd = $fopen({yout_dir, "/Y0_hw.txt"}, "w");
-          1: fd = $fopen({yout_dir, "/Y1_hw.txt"}, "w");
-          2: fd = $fopen({yout_dir, "/Y2_hw.txt"}, "w");
-          default: fd = $fopen({yout_dir, "/Y3_hw.txt"}, "w");
-        endcase
-        for (p = 0; p < NPIX; p = p + 1)
-          $fdisplay(fd, "%b", ybank(i == 0 ? Y0_ACC + p : YO_BASE + 256*(i-1) + p));
-        $fclose(fd);
-      end
+    for (i = 0; i < 4; i = i + 1)
+      for (p = 0; p < NPIX; p = p + 1)
+        y_diff[i*NPIX + p] = ybank(i == 0 ? Y0_ACC + p : YO_BASE + 256*(i-1) + p);
 
     // conventional, frame by frame
-    if (compare) begin
-      begin_method(CONV);
-      st0 = cycle;
-      host_write(W_BASE, 3, 0);
-      for (i = 0; i < 4; i = i + 1) begin
-        host_write(0 * NPAD, 0, i*NPAD);
-        host_write(1 * NPAD, 1, i*NPAD);
-        for (k = 0; k < NKIJ; k = k + 1) begin
-          load_w(k);
-          run_pass(0 * NPAD, 0, 1'b0, k);
-          run_pass(1 * NPAD, 256, 1'b0, k);
-          check_w;
-          sfu_acc_combine(0, 256, YC_BASE + 256*i, k == 0);
-        end
+    begin_method(CONV);
+    st0 = cycle;
+    host_write(W_BASE, 3, 0);
+    for (i = 0; i < 4; i = i + 1) begin
+      host_write(0 * NPAD, 0, i*NPAD);
+      host_write(1 * NPAD, 1, i*NPAD);
+      for (k = 0; k < NKIJ; k = k + 1) begin
+        load_w(k);
+        run_pass(0 * NPAD, 0, 1'b0, k);
+        run_pass(1 * NPAD, 256, 1'b0, k);
+        check_w;
+        sfu_acc_combine(0, 256, YC_BASE + 256*i, k == 0);
       end
-      w_locked = 0;
-      cyc_total[CONV] = cycle - st0;
-      idle_cycles(2);
-      for (i = 0; i < 4; i = i + 1)
-        for (p = 0; p < NPIX; p = p + 1)
-          if (ybank(YC_BASE + 256*i + p) !== yr_gold[i*NPIX + p]) begin
-            if (err_y[CONV*4 + i] < 3) $display("CONV Y%0d[%0d] expected %h got %h", i, p,
-                                                yr_gold[i*NPIX + p], ybank(YC_BASE + 256*i + p));
-            err_y[CONV*4 + i] = err_y[CONV*4 + i] + 1;
-          end
     end
+    w_locked = 0;
+    cyc_total[CONV] = cycle - st0;
+    idle_cycles(2);
+    for (i = 0; i < 4; i = i + 1)
+      for (p = 0; p < NPIX; p = p + 1)
+        if (ybank(YC_BASE + 256*i + p) !== yr_gold[i*NPIX + p]) begin
+          if (err_y[CONV*4 + i] < 3) $display("CONV Y%0d[%0d] expected %h got %h", i, p,
+                                              yr_gold[i*NPIX + p], ybank(YC_BASE + 256*i + p));
+          err_y[CONV*4 + i] = err_y[CONV*4 + i] + 1;
+        end
 
-    errors = err_d;
-    if (err_d) $display("DIFF: accumulator D1..D3 errors %0d / %0d", err_d, 3*NPIX);
-    for (m = 0; m <= compare; m = m + 1) begin
+    errors = 0;
+    for (m = 0; m <= 1; m = m + 1) begin
       errors = errors + n_reset_locked[m] + n_w_changed[m] + (n_wload[m] != n_wreload[m] * col);
       if (n_reset_locked[m] || n_w_changed[m] || n_wload[m] != n_wreload[m] * col)
         $display("%0s: W check failed (W loads %0d, kernel-load cycles %0d, resets during passes %0d, PE changes %0d)",
@@ -375,26 +369,54 @@ module core_dip_tb;
     for (k = 0; k < 8; k = k + 1) errors = errors + err_y[k];
 
     $display("");
-    $display("errors (differential vs Yi_golden, saturated dX):");
-    for (i = 0; i < 4; i = i + 1) $display("  Y%0d : %0d / %0d", i, err_y[DIFF*4 + i], NPIX);
+    $display("                          conventional   differential");
+    $display("passes per kij            %12d   %12d", n_pass[CONV] / NKIJ, n_pass[DIFF] / NKIJ);
+    $display("passes, all 9 kij         %12d   %12d", n_pass[CONV], n_pass[DIFF]);
+    $display("pixels that differ from the expected output (of %0d):", NPIX);
+    for (i = 0; i < 4; i = i + 1)
+      $display("  Y%0d                      %12d   %12d", i, err_y[CONV*4 + i], err_y[DIFF*4 + i]);
 
-    if (compare) begin
-      $display("");
-      $display("conventional vs differential (+COMPARE), 3x3 conv, 4 frames:");
-      $display("                              conventional   differential");
-      $display(" array passes                 %12d   %12d", n_pass[CONV], n_pass[DIFF]);
-      $display(" W loads                      %12d   %12d", n_wreload[CONV], n_wreload[DIFF]);
-      $display(" cycles: host -> xmem         %12d   %12d", cyc_xfer[CONV], cyc_xfer[DIFF]);
-      $display(" cycles: W load (incl. reset) %12d   %12d", cyc_wld[CONV], cyc_wld[DIFF]);
-      $display(" cycles: array passes         %12d   %12d", cyc_pass[CONV], cyc_pass[DIFF]);
-      $display(" cycles: SFU                  %12d   %12d", cyc_sfu[CONV], cyc_sfu[DIFF]);
-      $display(" cycles: total                %12d   %12d", cyc_total[CONV], cyc_total[DIFF]);
-      $display(" errors (conventional vs Yref_i = W (*) Xi, 8-bit):");
-      for (i = 0; i < 4; i = i + 1) $display("  Y%0d : %0d / %0d", i, err_y[CONV*4 + i], NPIX);
+    // accuracy: differential vs conventional hardware output
+    $display("");
+    $display("accuracy, differential vs conventional output (all 9 kij accumulated):");
+    $display("       max error          MSE    SQNR (dB)   dX saturated");
+    for (i = 0; i < 4; i = i + 1) begin
+      max_err = 0; noise = 0; sig = 0; n_sat = 0;
+      for (p = 0; p < NPIX; p = p + 1)
+        for (c = 0; c < col; c = c + 1) begin
+          ya = y_diff[i*NPIX + p] >> (c*acc_bw);
+          yb = ybank(YC_BASE + 256*i + p) >> (c*acc_bw);
+          d = ya - yb;
+          if (d < 0) d = -d;
+          if (d > max_err) max_err = d;
+          noise = noise + 1.0*d*d;
+          sig = sig + 1.0*yb*yb;
+        end
+      // Xi - X0 before clipping
+      for (p = 0; p < NPAD; p = p + 1)
+        for (c = 0; c < row; c = c + 1) begin
+          d = 16*xh[i*NPAD + p][c*bw +: bw] + xl[i*NPAD + p][c*bw +: bw]
+            - 16*xh[p][c*bw +: bw] - xl[p][c*bw +: bw];
+          if (d < -8 || d > 7) n_sat = n_sat + 1;
+        end
+      $write("  Y%0d  %9d  %11.3f  ", i, max_err, noise / (NPIX*col));
+      if (noise == 0) $write("        inf"); else $write("%11.2f", 10.0*$log10(sig/noise));
+      if (i == 0) $display("              -"); else $display("    %4d / %0d", n_sat, NPIX*row);
     end
 
+    if ($test$plusargs("DETAIL")) begin
+      $display("");
+      $display("W loads                   %12d   %12d", n_wreload[CONV], n_wreload[DIFF]);
+      $display("cycles: host -> xmem      %12d   %12d", cyc_xfer[CONV], cyc_xfer[DIFF]);
+      $display("cycles: W load            %12d   %12d", cyc_wld[CONV], cyc_wld[DIFF]);
+      $display("cycles: array passes      %12d   %12d", cyc_pass[CONV], cyc_pass[DIFF]);
+      $display("cycles: SFU               %12d   %12d", cyc_sfu[CONV], cyc_sfu[DIFF]);
+      $display("cycles: total             %12d   %12d", cyc_total[CONV], cyc_total[DIFF]);
+    end
+
+    $display("");
     if (errors == 0) $display("RESULT: PASS");
     else             $display("RESULT: FAIL (%0d errors)", errors);
-    $finish;
+    $finish(0);
   end
 endmodule

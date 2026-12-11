@@ -1,14 +1,13 @@
-# Part 2 accuracy: hardware Yi vs W conv Xi (full 8-bit Xi)
-# usage: python3 python/dip/analyze_dip.py --hw-dir <dir from +YOUT>
+# Part 2 accuracy: reconstructed Yi vs W conv Xi (full 8-bit Xi)
+# Yi is read from Y*_golden.txt, the simulation checks that the hardware output is the same
 
-import argparse
 import math
 
-from gen_dip_data import ACC_BW, CH, NPIX, conv3x3, read_frame, read_weights
+from gen_dip_data import ACC_BW, CH, NPIX, SIM, conv3x3, read_frame, read_weights
 
 
-def read_hw(path):
-    rows = [l for l in open(path).read().split() if not l.startswith("//")]
+def read_y(path):
+    rows = [l.strip() for l in open(path) if not l.startswith("//")]
     out = []
     for r in rows:
         px = []
@@ -22,18 +21,14 @@ def read_hw(path):
 
 
 def main():
-    ap = argparse.ArgumentParser()
-    ap.add_argument("--hw-dir", required=True)
-    args = ap.parse_args()
-
     w = read_weights()
     x = [read_frame(i) for i in range(4)]
 
     print("frame | max err |  MSE | SQNR (dB) | dX saturated")
     for i in range(4):
-        hw = read_hw(f"{args.hw_dir}/Y{i}_hw.txt")
+        y = read_y(SIM / f"Y{i}_golden.txt")
         ref = conv3x3(w, x[i])
-        err = [h - r for ph, pr in zip(hw, ref) for h, r in zip(ph, pr)]
+        err = [h - r for ph, pr in zip(y, ref) for h, r in zip(ph, pr)]
         sig = sum(r * r for pr in ref for r in pr)
         noise = sum(e * e for e in err)
         sqnr = "inf" if noise == 0 else f"{10 * math.log10(sig / noise):.2f}"
