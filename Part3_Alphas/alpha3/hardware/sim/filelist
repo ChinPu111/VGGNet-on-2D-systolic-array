@@ -1,4 +1,4 @@
-﻿+incdir+../verilog
++incdir+../verilog
 ../verilog/cell/mac.v
 ../verilog/cell/mac_tile.v
 ../verilog/cell/mac_row.v
