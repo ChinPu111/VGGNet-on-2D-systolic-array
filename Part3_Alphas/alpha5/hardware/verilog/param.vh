@@ -2,7 +2,7 @@
 //  parameters //
 // =========== //
 
-define COMPRESSED
+`define COMPRESSED
 
 `ifdef COMPRESSED
     localparam max_channels = 64;
