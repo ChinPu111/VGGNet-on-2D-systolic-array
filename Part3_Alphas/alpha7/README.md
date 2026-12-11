@@ -12,4 +12,4 @@
   iveri filelist
   irun
   ```
-- **Result**: CIFAR-10 test accuracy **90.23%** (vs 92.14% baseline); weights reduced from 35.47 Mbits to 0.64 Mbits (98.2%), MACs from 219.7M to 24.8M (88.7%), hardware latency from 87.60 ms (9.53M cycles) to 4.57 ms (0.497M cycles, **19.2x speedup**).
+- **Result**: CIFAR-10 test accuracy **90.22%** (vs 92.14% baseline); weights reduced from 35.47 Mbits to 0.64 Mbits (98.2%), MACs from 219.7M to 24.8M (88.7%), hardware latency from 87.60 ms (9.53M cycles) to 4.57 ms (0.497M cycles, **19.2x speedup**).
