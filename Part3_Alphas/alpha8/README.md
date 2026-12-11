@@ -3,7 +3,7 @@
 - **Idea**: Applied Run-Length Coding (3-bit zero run + 4-bit non-zero level) combined with Huffman prefix coding on 4-bit quantized weights and activations of the compressed model, achieving up to 98.5% memory size/traffic reduction vs the original model (and up to 21.2x estimated speedup with compatible hardware).
 - **Type**: Software only (no RTL).
 - **Files**:
-  - `software/`: `VGGNet16.ipynb` (see Cell `# Alpha 8: RLC + Huffman Lossless Compression Analysis & Comparison` and the comparison bar-chart cell), `models/`, `compression_bits_comparison.png`.
+  - `software/`: `VGGNet16.ipynb` (see Cell `# Alpha 8: RLC + Huffman Lossless Compression Analysis & Comparison` and the comparison bar-chart cell), `VGGNet16.pdf`, `models/`, `compression_bits_comparison.png`.
 - **How to run**:
   Open `software/VGGNet16.ipynb` and run the Alpha 8 RLC + Huffman analysis cell (or inspect the saved outputs and `compression_bits_comparison.png`).
 - **Result**:
